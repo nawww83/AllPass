@@ -170,8 +170,7 @@ namespace lfsr_hash
             // Возведение в степень одинаково для обеих пар, поэтому делаем
             // его слитно в одном 256-битном регистре. Если коэффициенты
             // подменили через set_K(), слитный путь неприменим.
-            if (g_251x4.get_generator_coeffs() == K1 &&
-                g_241x4.get_generator_coeffs() == K2)
+            if (standard_coeffs())
             {
                 fused_exp().run(g_251x4.state_ref(), g_241x4.state_ref(), S.q);
             }
@@ -180,6 +179,18 @@ namespace lfsr_hash
                 g_251x4.power_by(S.q);
                 g_241x4.power_by(S.q);
             }
+        }
+
+        /**
+         * @brief Штатные ли коэффициенты (K1/K2).
+         * @details Общие предвычисленные матрицы блокового движка построены
+         * именно под K1/K2. После set_K() (<см. LFSR_paired_2x4::set_K>) их
+         * использовать нельзя: хэш пошёл бы по старым коэффициентам.
+         */
+        bool standard_coeffs() const
+        {
+            return g_251x4.get_generator_coeffs() == K1 &&
+                   g_241x4.get_generator_coeffs() == K2;
         }
 
         /**
@@ -195,6 +206,9 @@ namespace lfsr_hash
             static const gens proto = []
             {
                 gens g;
+                // Стартовая точка домена — единичное состояние; задаём её явно,
+                // а не полагаемся на состояние, оставшееся от конструктора.
+                g.reset();
                 g.add_salt(S0);
                 return g;
             }();
@@ -630,6 +644,9 @@ namespace lfsr_hash
          */
         void set_key(const key_ctx &k)
         {
+            if (m_len != 0 || m_staged != 0)
+                throw std::logic_error(
+                    "lfsr_hash::hasher: set_key() допустим только до первого update()");
             std::memcpy(m_kw, k.kw, sizeof(m_kw));
             std::memcpy(m_fold_seed, k.fold_seed, sizeof(m_fold_seed));
             m_start = k.start;
@@ -653,6 +670,7 @@ namespace lfsr_hash
             m_fold.reset(m_keyed ? m_fold_seed : nullptr);
             m_len = 0;
             m_staged = 0;
+            m_finished = false;
         }
 
         /**
@@ -667,6 +685,7 @@ namespace lfsr_hash
             m_fold.reset(m_keyed ? m_fold_seed : nullptr);
             m_len = 0;
             m_staged = 0;
+            m_finished = false;
         }
 
         /// Текущее состояние движка (после update()/finish()).
@@ -711,6 +730,10 @@ namespace lfsr_hash
         /// Завершить сообщение и вернуть 128-битный хэш.
         u128 finish()
         {
+            if (m_finished)
+                throw std::logic_error(
+                    "lfsr_hash::hasher: finish() вызван повторно без reset()");
+
             // 1. Остаток линейного движка: полные 16-байтные блоки и хвост.
             process_remainder(m_g, std::as_bytes(std::span(m_stage, m_staged)));
 
@@ -724,6 +747,7 @@ namespace lfsr_hash
             // 3. Соли-перестановки состояния и одна 128-битная финализация.
             m_g.add_salt(S1);
             m_g.add_salt(S2);
+            m_finished = true;
             return final_128(d);
         }
 
@@ -794,9 +818,16 @@ namespace lfsr_hash
 
         void run_block(const uint8_t *p, size_t n)
         {
-            m_g.fused_engine().process_blocks(
-                reinterpret_cast<const std::byte *>(p), n / 512,
-                m_g.g_251x4.state_ref(), m_g.g_241x4.state_ref());
+            if (m_g.standard_coeffs())
+            {
+                m_g.fused_engine().process_blocks(
+                    reinterpret_cast<const std::byte *>(p), n / 512,
+                    m_g.g_251x4.state_ref(), m_g.g_241x4.state_ref());
+            }
+            else
+            {
+                process_remainder(m_g, std::as_bytes(std::span(p, n)));
+            }
         }
 
         /// Нелинейное слагаемое в оба спаренных регистра (mod p).
@@ -820,6 +851,7 @@ namespace lfsr_hash
         u64 m_len = 0;
         alignas(32) uint8_t m_stage[STAGE] = {};
         size_t m_staged = 0;
+        bool m_finished = false;
 
         // Keyed-режим (MAC): всё предвычислено в key_ctx, здесь только копия.
         bool m_keyed = false;

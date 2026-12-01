@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <concepts>
 #include <limits>
+#include <stdexcept>
 
 #if defined(__x86_64__) || defined(_M_X64)
 #define USE_SSE
@@ -147,6 +148,7 @@ namespace lfsr8
                 static_assert(p < 256 * 256);
             }
             static_assert(p > 1);
+            validate_coeffs(m_K);
             m_calculate_inverse_of_K();
         };
 
@@ -181,6 +183,7 @@ namespace lfsr8
          */
         void set_K(STATE K)
         {
+            validate_coeffs(K);
             m_K = K;
             m_calculate_inverse_of_K();
         }
@@ -191,7 +194,11 @@ namespace lfsr8
          */
         void next(SAMPLE input = 0)
         {
-#ifdef USE_SSE
+            // Контракт «вход приводится по модулю p» соблюдается явно: SIMD-путь
+            // складывает 16-битные ячейки, поэтому сырой вход >= 2^16 - (state[m-1]*K[0])
+            // переполнил бы сумму и разошёлся со скалярным эталоном, а back()
+            // перестал бы быть обратным к next().
+            input = static_cast<SAMPLE>(static_cast<u32>(input) % static_cast<u32>(p));
             if constexpr (m > 4)
             {
                 __m128i a = _mm_set1_epi16(m_state[m - 1]);
@@ -210,9 +217,6 @@ namespace lfsr8
             {
                 scalar_next<p, m>(m_state, m_K, input);
             }
-#else // Для процессора общего назначения.
-            scalar_next<p, m>(m_state, m_K, input);
-#endif
         }
 
         /**
@@ -383,6 +387,16 @@ namespace lfsr8
         alignas(16) STATE m_inv_K{};
 
         /**
+         * @brief Проверить, что коэффициент при x^0 обратим.
+         * @throws std::invalid_argument если K[0] == 0.
+         */
+        static constexpr void validate_coeffs(const STATE &K)
+        {
+            if (K[0] == 0)
+                throw std::invalid_argument("lfsr8: K[0] должен быть обратим по модулю p (не 0)");
+        }
+
+        /**
          * @brief Вычисляется обратный (по умножению) коэффициент K[0].
          */
         void m_calculate_inverse_of_K()
@@ -424,6 +438,7 @@ namespace lfsr8
          */
         constexpr LFSR_paired_2x4(u16x8 K) : m_K(K)
         {
+            validate_coeffs(m_K);
             m_calculate_inverse_of_K();
             precompute_matrices();
         };
@@ -450,8 +465,12 @@ namespace lfsr8
 
         void set_K(const u16x8 &K)
         {
+            validate_coeffs(K);
             m_K = K;
             m_calculate_inverse_of_K();
+            // Матрицы перехода зависят от K: без пересчёта next_simd_block()/
+            // back_simd_block() считали бы по старым коэффициентам.
+            precompute_matrices();
         }
 
         /**
@@ -854,6 +873,17 @@ namespace lfsr8
         alignas(16) __m128i m_matG[4]; // Для входов inp_t0..t3
 
         /**
+         * @brief Проверить, что оба коэффициента при x^0 обратимы.
+         * @throws std::invalid_argument если K[0] == 0 или K[4] == 0.
+         */
+        static constexpr void validate_coeffs(const u16x8 &K)
+        {
+            if (K[0] == 0 || K[4] == 0)
+                throw std::invalid_argument(
+                    "lfsr8: K[0] и K[4] должны быть обратимы по модулю p (не 0)");
+        }
+
+        /**
          * @brief Вычисляются обратные (по умножению) коэффициенты.
          */
         void m_calculate_inverse_of_K()
@@ -884,6 +914,11 @@ namespace lfsr8
 
         void precompute_matrices()
         {
+            // Матрицы строятся прогоном next() на служебных состояниях, поэтому
+            // текущее состояние объекта надо сохранить и вернуть на место:
+            // иначе set_K() обнулял бы состояние генератора.
+            const u16x8 saved_state = m_state;
+
             // Для каждой ячейки i от 0 до 3 (считаем один генератор, второй симметричен)
             for (int i = 0; i < 4; ++i)
             {
@@ -910,6 +945,8 @@ namespace lfsr8
                 }
                 m_matG[t] = _mm_loadu_si128((const __m128i *)&m_state[0]);
             }
+
+            m_state = saved_state;
         }
 
         // Вспомогательная функция для векторизованного (x % p)
