@@ -7,6 +7,7 @@
 #include <random>
 
 #include <QClipboard>
+#include <QCollator>
 #include <QContextMenuEvent>
 #include <QDate>
 #include <QDialog>
@@ -1281,6 +1282,19 @@ void Widget::update_master_phrase()
                 // Безопасно создаем QString прямо из участка памяти
                 items << QString::fromUtf8(src_ptr + offset, data_length);
             }
+        }
+
+        // Свежие ключи удобнее видеть сверху. Имена обычно содержат версию,
+        // поэтому сортируем по убыванию; числовой режим QCollator не путает
+        // v4.10 с v4.9 (иначе «10» оказалось бы раньше «9»).
+        {
+            QCollator collator;
+            collator.setCaseSensitivity(Qt::CaseInsensitive);
+            collator.setNumericMode(true);
+            std::sort(items.begin(), items.end(),
+                      [&collator](const QString &lhs, const QString &rhs) {
+                          return collator.compare(lhs, rhs) > 0;
+                      });
         }
 
         QInputDialog dialog(this);
