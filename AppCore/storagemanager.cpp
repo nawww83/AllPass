@@ -407,11 +407,12 @@ static bool decode_crc(const QByteArray& data, const QByteArray& received_crc) {
 
 StorageManager::StorageManager()
 {
-    // Версии формата хранилища, которые умеет читать эта сборка.
-    // Новые версии формата добавлять сюда, старые — не удалять: иначе
-    // ранее созданные базы перестанут открываться.
+    // Версии, которые умеет читать эта сборка. Новые версии ПО добавлять
+    // сюда, старые — не удалять: иначе ранее созданные базы перестанут
+    // открываться. v4.00 и v4.01 — один формат (разные версии ПО).
     *g_supported_as_version_1
-        = QSet{QString("v3.00"), QString("v3.01"), QString("v3.02"), QString("v4.00")};
+        = QSet{QString("v3.00"), QString("v3.01"), QString("v3.02"),
+               QString("v4.00"), QString("v4.01")};
 
     // Новые хранилища создаются в актуальном формате.
     mVersionLabel = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
@@ -805,7 +806,7 @@ Loading_Errors StorageManager::LoadFromStorage(QTableWidget *const wr_table, Fil
         if (g_supported_as_version_1->contains(read_version)) {
             // Версия файла — авторитетный источник режима хэширования:
             // v3.00/v3.01 используют прежний (legacy) хэш, v3.02 — исправленный,
-            // v4.00 — новый движок.
+            // v4.00/v4.01 — новый движок.
             mHashMode = utils_global::hash_mode_from_label(read_version);
             mVersionLabel = read_version;
 
@@ -1250,7 +1251,7 @@ bool StorageManager::ConvertToCurrentFormat(const QTableWidget *const table,
     auto old_enc_inner = mEncInner.gamma_gen;
     auto old_dec_inner = mDecInner.gamma_gen;
 
-    // Переключаемся на актуальный формат: новые ключи и метка v4.00.
+    // Переключаемся на актуальный формат: новые ключи и метка текущей версии.
     // Имя файла сменится отдельно (RenameStorage) после успешной записи.
     mHashMode = HashMode::V4;
     mVersionLabel = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);

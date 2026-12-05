@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(AllPass VERSION 4.00 LANGUAGES CXX)
+project(AllPass VERSION 4.01 LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -145,6 +145,9 @@ else()
         )
     endif()
 endif()
+
+# Версия приложения и метки формата хранилища задаются в utils/constants.h
+# (G_VERSION_LABEL); project(... VERSION ...) выше должен совпадать с ней.
 
 target_link_libraries(AllPass PRIVATE
     Qt${QT_VERSION_MAJOR}::Widgets

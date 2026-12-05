@@ -3,8 +3,12 @@
 
 #include <QChar>
 
+// Версия приложения = метка версии в хвосте файла хранилища (исходная идея:
+// один номер для ПО и формата). Держать синхронно с project(AllPass VERSION ...)
+// в CMakeLists.txt. Совместимые старые метки (v4.00 при неизменном формате,
+// а также v3.00/v3.01/v3.02) перечислены в utils_global.h и StorageManager.
 inline constexpr auto G_VERSION_PREFIX = '#';
-inline constexpr auto G_VERSION_LABEL = "#v4.00";
+inline constexpr auto G_VERSION_LABEL = "#v4.01";
 
 namespace constants {
     inline const int pin_code_len = 5;         // Длина пин-кода.

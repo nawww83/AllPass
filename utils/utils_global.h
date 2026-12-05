@@ -5,6 +5,7 @@
 #include <QRandomGenerator>
 
 #include "collatz_cipher.h"
+#include "constants.h"
 #include "global_data.h"
 #include "utils.h"
 
@@ -13,13 +14,16 @@ namespace utils_global {
 using namespace utils;
 
 /// Известна ли метка версии (иначе хвост файла повреждён/не распознан).
+/// v4.00 и v4.01 — один и тот же формат, отличаются только версией ПО.
 inline bool is_known_version_label(const QString &label)
 {
     return label == QStringLiteral("v3.00") || label == QStringLiteral("v3.01")
-           || label == QStringLiteral("v3.02") || label == QStringLiteral("v4.00");
+           || label == QStringLiteral("v3.02") || label == QStringLiteral("v4.00")
+           || label == QStringLiteral("v4.01");
 }
 
 /// Режим хэширования по метке версии в хвосте файла.
+/// v4.00 и v4.01 — один и тот же формат (разные версии ПО).
 /// Неизвестная/пустая метка трактуется как актуальный формат.
 inline HashMode hash_mode_from_label(const QString &label)
 {
@@ -40,7 +44,7 @@ inline QString version_label_for_mode(HashMode mode)
         return QStringLiteral("v3.02");
     case HashMode::V4:
     default:
-        return QStringLiteral("v4.00");
+        return QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
     }
 }
 

@@ -266,6 +266,31 @@ static void highlight_pswd(QTableWidget* widget, int row, const QDate& current_d
     }
 }
 
+// Совпадает ли строка с поисковым запросом по логину или комментарию.
+// Колонка пароля намеренно исключена: она скрыта, а поиск по ней позволял бы
+// подбирать символы пароля по частичным совпадениям. Скрытая дата тоже не
+// участвует.
+static bool row_matches_query(const QTableWidget *table, int row, const QString &query)
+{
+    for (int col = 0; col < table->columnCount(); ++col) {
+        if (col == constants::pswd_column_idx || col == constants::date_column_idx) {
+            continue;
+        }
+        const QTableWidgetItem *item = table->item(row, col);
+        if (!item) {
+            continue;
+        }
+        QString text = item->data(Qt::DisplayRole).toString();
+        text.detach();
+        const bool match = text.contains(query, Qt::CaseInsensitive);
+        utils::erase_string(text);
+        if (match) {
+            return true;
+        }
+    }
+    return false;
+}
+
 #define construct_recover_button(button) \
 do { \
         button = new QPushButton(); \
@@ -529,8 +554,8 @@ Widget::Widget(QWidget *parent)
 
     ui->setupUi(this);
     QString app_title = QString::fromUtf8("AllPass 128-bit ");
-    QString current_version = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
-    app_title.append(current_version);
+    // Версия ПО; она же — метка формата в файле хранилища.
+    app_title.append(QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX));
     app_title.append(QString::fromUtf8(" - Менеджер паролей"));
     this->setWindowTitle( app_title );
 
@@ -561,6 +586,22 @@ Widget::Widget(QWidget *parent)
     construct_clear_table_button(btn_clear_table);
 
     configure_table(ui->tableWidget);
+
+    // Поиск: фильтрует только видимость строк, данные таблицы не меняются.
+    connect(ui->searchLineEdit, &QLineEdit::textChanged, this, [this]() {
+        apply_filter();
+    });
+    ui->searchLineEdit->installEventFilter(this);
+
+    // Ctrl+F — переход к полю поиска из любого места окна.
+    auto *find_action = new QAction(this);
+    find_action->setShortcut(QKeySequence::Find);
+    find_action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    connect(find_action, &QAction::triggered, this, [this]() {
+        ui->searchLineEdit->setFocus();
+        ui->searchLineEdit->selectAll();
+    });
+    this->addAction(find_action);
 
     configure_actions;
 
@@ -598,6 +639,33 @@ Widget::~Widget()
 
 bool Widget::eventFilter(QObject *object, QEvent *event)
 {
+    // Клавиши в поле поиска: Esc сбрасывает фильтр, Enter/↓ уводят фокус
+    // в таблицу, чтобы фильтр можно было не закрывать.
+    if (object == ui->searchLineEdit && event->type() == QEvent::KeyPress) {
+        auto *key_event = static_cast<QKeyEvent *>(event);
+        switch (key_event->key()) {
+        case Qt::Key_Escape:
+            ui->searchLineEdit->clear();
+            ui->searchLineEdit->clearFocus();
+            return true;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Down:
+            ui->tableWidget->setFocus();
+            // Становимся на первую видимую строку, чтобы можно было сразу
+            // работать с результатами поиска с клавиатуры.
+            for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
+                if (!ui->tableWidget->isRowHidden(row)) {
+                    ui->tableWidget->setCurrentCell(row, constants::login_column_idx);
+                    break;
+                }
+            }
+            return true;
+        default:
+            break;
+        }
+    }
+
     if (event->type() == QEvent::MouseButtonPress) {
         QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
 
@@ -1021,8 +1089,8 @@ void Widget::finish_master_key()
         storage_name = storage_manager->Name();
         if (!storage_name.isEmpty()) {
             QString status = QString::fromUtf8(" Активное хранилище: %1").arg(storage_name);
-            // Версия формата файла: видна всегда (у старой базы до конвертации
-            // будет v3.00/v3.01/v3.02, после — v4.00).
+            // Версия в хвосте файла: видна всегда (у старой базы до конвертации
+            // будет v3.00/v3.01/v3.02, после — текущая, v4.01).
             const QString version = storage_manager->VersionLabel();
             if (!version.isEmpty()) {
                 status += QString::fromUtf8(" · %1").arg(version);
@@ -1106,8 +1174,8 @@ void Widget::update_master_phrase()
         }
 
         // Имя хранилища — детерминированная функция мастер-фразы и режима
-        // хэширования. Проверяем три варианта: актуальный v4.00, исправленный
-        // v3.02 и старый v3.00/v3.01. Первым ищем текущий формат.
+        // хэширования. Проверяем три варианта: актуальный v4 (v4.00/v4.01),
+        // исправленный v3.02 и старый v3.00/v3.01. Первым ищем текущий формат.
         const auto make_name = [&textBytes](HashMode mode)
         {
             auto hash = utils_global::gen_hash_for_storage(textBytes, mode);
@@ -1153,7 +1221,7 @@ void Widget::update_master_phrase()
                             : found_mode;
 
             if (hash_mode != HashMode::V4) {
-                // Пока байты фразы ещё в памяти, готовим ключи v4.00 для
+                // Пока байты фразы ещё в памяти, готовим ключи v4 для
                 // автоконвертации при загрузке.
                 mConversionEnc = utils_global::gen_hash_for_encryption(textBytes, HashMode::V4);
                 mConversionInner
@@ -1296,7 +1364,7 @@ void Widget::update_master_phrase()
         // уже вычислено выше (и по нему проверялось существование файла).
         if (g_use_usb_token) {
             // Сообщение о непригодном ключе: токен помнит v3-хэши, а база уже
-            // переведена в v4.00, поэтому расшифровать её этим ключом нельзя.
+            // переведена в v4, поэтому расшифровать её этим ключом нельзя.
             const auto report_stale_key = [this]()
             {
                 g_use_usb_token = false;
@@ -1347,7 +1415,7 @@ void Widget::update_master_phrase()
                        || storage_manager->ConvertedBackupExists(legacy_name)
                        || storage_manager->AnyStorageExists()) {
                 // Токен не нашёл ни старое имя, ни новое, но в каталоге есть
-                // хранилище (например, база уже переведена в v4.00, а ключ
+                // хранилище (например, база уже переведена в v4, а ключ
                 // помнит хэши v3). Не создаём пустую базу — предлагаем
                 // ввести мастер-фразу.
                 report_stale_key();
@@ -1447,6 +1515,9 @@ void Widget::discard_master_key()
 
 void Widget::insert_new_password()
 {
+    // Активный фильтр мог бы скрыть только что добавленную строку.
+    ui->searchLineEdit->clear();
+
     // Новый пароль только что сгенерирован: дата — сегодня, без вопросов.
     QScopedValueRollback<bool> date_guard(mDateManagedByApp, true);
 
@@ -1718,6 +1789,13 @@ void Widget::tableWidget_itemChanged(QTableWidgetItem *item)
     }
     // Взводим флаг изменений
     this->is_modified = true;
+
+    // При активном поиске правка могла снять или восстановить соответствие
+    // строки запросу. Пересчитываем видимость после завершения редактирования,
+    // чтобы не прятать строку прямо из-под открытого редактора ячейки.
+    if (!ui->searchLineEdit->text().isEmpty()) {
+        QTimer::singleShot(0, this, [this]() { apply_filter(); });
+    }
 }
 
 bool Widget::save_to_store()
@@ -1729,6 +1807,10 @@ bool Widget::save_to_store()
 
 void Widget::load_storage()
 {
+    // Содержимое таблицы заменяется целиком — старый запрос к новым данным
+    // не относится. Заодно стираем возможный фрагмент пароля из поля поиска.
+    ui->searchLineEdit->clear();
+
     QTableWidget* const table = ui->tableWidget;
     clear_table(table);
     TableLoadingRAII lock;
@@ -1890,7 +1972,7 @@ void Widget::convert_legacy_storage()
     if (!storage_manager->IsV3Hash())
         return;
 
-    // Готовим генераторы так же, как при обычном открытии базы v4.00.
+    // Готовим генераторы так же, как при обычном открытии базы v4.
     const auto make_gen = [](const lfsr_hash::u128 &hash)
     {
         lfsr_rng::STATE state = utils::fill_state_by_hash(hash);
@@ -1927,8 +2009,10 @@ void Widget::migrate_storage_name()
     if (mFixedStorageName.isEmpty())
         return;
 
-    // Переименовываем только базу, содержимое которой уже в текущем формате.
-    if (storage_manager->VersionLabel() != QStringLiteral("v4.00"))
+    // Переименовываем только базу, содержимое которой уже в актуальном
+    // формате v4. Метки v4.00 и v4.01 совместимы (разные версии ПО).
+    const QString version = storage_manager->VersionLabel();
+    if (version != QStringLiteral("v4.00") && version != QStringLiteral("v4.01"))
         return;
 
     if (storage_manager->Name() == mFixedStorageName)
@@ -2230,14 +2314,47 @@ void Widget::btn_clear_table_clicked()
         pin.clear();
         return;
     }
+    ui->searchLineEdit->clear();
     clear_table(ui->tableWidget);
     this->is_modified = true;
     emit table_changed();
 }
 
+void Widget::apply_filter()
+{
+    QTableWidget *const table = ui->tableWidget;
+    if (!table) {
+        return;
+    }
+
+    const QString query = ui->searchLineEdit->text().trimmed();
+    const bool filtering = !query.isEmpty();
+
+    int matched = 0;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const bool visible = !filtering || row_matches_query(table, row, query);
+        table->setRowHidden(row, !visible);
+        if (visible) {
+            ++matched;
+        }
+    }
+
+    // Показываем, сколько записей осталось после фильтра.
+    const int total = table->rowCount();
+    if (filtering) {
+        ui->lbl_number_of_rows->setText(
+            QString::fromUtf8("Количество записей: %1 из %2").arg(matched).arg(total));
+    } else {
+        ui->lbl_number_of_rows->setText(
+            QString::fromUtf8("Количество записей: %1").arg(total));
+    }
+}
+
 void Widget::update_number_of_rows()
 {
-    ui->lbl_number_of_rows->setText(QString::fromUtf8("Количество записей: %1").arg(ui->tableWidget->rowCount()));
+    // Число строк меняется при загрузке, вставке и удалении; видимость
+    // пересчитываем здесь же, иначе фильтр «съедет» по индексам строк.
+    apply_filter();
 }
 
 void Widget::highlight_items()

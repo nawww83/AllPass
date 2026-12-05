@@ -41,6 +41,9 @@ int main(int argc, char *argv[])
 
     QApplication a(argc, argv);
 
+    // Версия ПО совпадает с меткой формата хранилища (см. utils/constants.h).
+    QApplication::setApplicationVersion(QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX));
+
     // Иконка приложения. Под каждый размер подставляется отдельный файл: мелкие
     // размеры нарисованы с утолщёнными деталями, иначе в заголовке окна и в
     // Alt+Tab уменьшенная 256-я картинка выглядит мылом.
