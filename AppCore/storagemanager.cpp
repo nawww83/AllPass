@@ -676,10 +676,17 @@ bool StorageManager::SaveToStorage(const QTableWidget *const ro_table, bool save
     }
 
     {
-        QString current_version = mVersionLabel;
-        if (current_version.isEmpty())
-            current_version = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
-        encoded_data_bytes.append(current_version.toUtf8());
+        // Метка в хвосте — версия ПО, которая сохраняет базу. Для формата v4
+        // всегда пишем текущую версию: после сохранения в новой версии база
+        // честно показывает, что последней её записала она. Старые форматы
+        // (v3.x), которые не удалось сконвертировать, сохраняют свою метку —
+        // иначе файл перестал бы читаться.
+        QString version_to_write = mVersionLabel;
+        if (mHashMode == HashMode::V4 || version_to_write.isEmpty()) {
+            version_to_write = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
+            mVersionLabel = version_to_write;
+        }
+        encoded_data_bytes.append(version_to_write.toUtf8());
     }
 
     // Запись одного файла с проверкой результата: QFile::write() может записать
