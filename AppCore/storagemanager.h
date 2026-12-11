@@ -40,9 +40,9 @@ class StorageManager
 public:
     StorageManager();
 
-    bool SaveToStorage(const QTableWidget * const ro_table, bool save_to_tmp = false);
+    bool SaveToStorage(const QTableWidget *const ro_table, bool save_to_tmp = false);
 
-    Loading_Errors LoadFromStorage(QTableWidget * const wr_table, FileTypes type = FileTypes::NORMAL);
+    Loading_Errors LoadFromStorage(QTableWidget *const wr_table, FileTypes type = FileTypes::NORMAL);
 
     void RemoveTmpFile();
 
@@ -53,10 +53,10 @@ public:
     bool FileIsExist() const;
 
     // Проверка существования хранилища по имени, без изменения состояния.
-    bool FileIsExist(const QString& name) const;
+    bool FileIsExist(const QString &name) const;
 
     // Проверка существования скрытой резервной копии по имени хранилища.
-    bool BackupFileIsExist(const QString& name) const;
+    bool BackupFileIsExist(const QString &name) const;
 
     bool BackupFileIsExist() const;
 
@@ -78,7 +78,7 @@ public:
 
     void AfterUpdate();
 
-    void SetName(const QString& name);
+    void SetName(const QString &name);
 
     // Режим хэширования текущего хранилища: v4.01/v4.00 (актуальный формат) либо один из
     // совместимых v3-режимов (v3.02 fixed, v3.00/v3.01 legacy).
@@ -88,35 +88,34 @@ public:
     bool IsV3Hash() const;
 
     // Метка версии, которая будет записана в файл (без символа '#').
-    void SetVersionLabel(const QString& label);
+    void SetVersionLabel(const QString &label);
     QString VersionLabel() const;
 
     // Читает метку версии из хвоста файла хранилища (если основного файла
     // нет — из скрытой резервной копии). Файл не расшифровывается.
-    QString ReadVersionLabel(const QString& name) const;
+    QString ReadVersionLabel(const QString &name) const;
 
     // Есть ли рядом копия "<name>.<версия>.bak" — след автоконвертации.
     // Нужно, чтобы отличить устаревший USB-ключ от действительно нового
     // хранилища, когда файла под старым именем уже нет.
-    bool ConvertedBackupExists(const QString& name) const;
+    bool ConvertedBackupExists(const QString &name) const;
 
     // Переименовывает основное хранилище и его скрытую копию (например,
     // legacy-имя -> fixed-имя после конвертации). Существующие файлы не
     // перезаписываются; при сбое частичного переноса выполняется откат.
-    bool RenameStorage(const QString& new_name);
+    bool RenameStorage(const QString &new_name);
 
     // Однократно переводит открытую старую базу (v3.00/v3.01/v3.02) в текущий
     // формат, перезаписывая её файл на месте: имя файла не меняется, но
     // содержимое шифруется уже исправленными ключами. Перед записью рядом
     // сохраняется копия старого файла "<имя>.<версия>.bak". При сбое записи
     // состояние и файлы откатываются, метод возвращает false.
-    bool ConvertToCurrentFormat(const QTableWidget * const table,
-                                std::shared_ptr<lfsr_rng::Generators> enc,
+    bool ConvertToCurrentFormat(const QTableWidget *const table, std::shared_ptr<lfsr_rng::Generators> enc,
                                 std::shared_ptr<lfsr_rng::Generators> dec,
                                 std::shared_ptr<lfsr_rng::Generators> enc_inner,
                                 std::shared_ptr<lfsr_rng::Generators> dec_inner);
 
-    void SetTmpName(const QString& name);
+    void SetTmpName(const QString &name);
 
     QString Name() const;
 

@@ -65,8 +65,7 @@ QString current_keyboard_layout_code()
     const HKL hkl = GetKeyboardLayout(0);
     const LANGID lang_id = static_cast<LANGID>(reinterpret_cast<DWORD_PTR>(hkl) & 0xFFFFu);
     wchar_t code[16]{};
-    if (GetLocaleInfoW(MAKELCID(lang_id, SORT_DEFAULT), LOCALE_SISO639LANGNAME,
-                       code, 16) > 0) {
+    if (GetLocaleInfoW(MAKELCID(lang_id, SORT_DEFAULT), LOCALE_SISO639LANGNAME, code, 16) > 0) {
         return QString::fromWCharArray(code).toUpper();
     }
 #elif defined(Q_OS_LINUX) && defined(ALLPASS_HAVE_X11)
@@ -95,8 +94,7 @@ QString current_keyboard_layout_code()
         XkbDescRec *desc = XkbAllocKeyboard();
         if (desc) {
             desc->dpy = display;
-            if (XkbGetNames(display, XkbSymbolsNameMask | XkbGroupNamesMask,
-                            desc) == Success && desc->names) {
+            if (XkbGetNames(display, XkbSymbolsNameMask | XkbGroupNamesMask, desc) == Success && desc->names) {
                 if (desc->names->symbols) {
                     char *symbols = XGetAtomName(display, desc->names->symbols);
                     if (symbols) {
@@ -105,11 +103,9 @@ QString current_keyboard_layout_code()
                         // "pc" и "inet" в группы не входят. Суффикс ":2" —
                         // номер варианта раскладки, для кода он не нужен.
                         const QStringList components =
-                            QString::fromLatin1(symbols).split(QLatin1Char('+'),
-                                                               Qt::SkipEmptyParts);
+                            QString::fromLatin1(symbols).split(QLatin1Char('+'), Qt::SkipEmptyParts);
                         for (const QString &component : components) {
-                            if (component.contains(QLatin1Char('('))
-                                || component == QLatin1String("pc")
+                            if (component.contains(QLatin1Char('(')) || component == QLatin1String("pc")
                                 || component == QLatin1String("inet")) {
                                 continue;
                             }
@@ -150,10 +146,8 @@ QString current_keyboard_layout_code()
     // Порядок групп совпадает с порядком раскладок в symbols. Кодам доверяем,
     // только если их число совпадает с числом именованных групп.
     const bool codes_are_consistent =
-        layout_codes.isEmpty() || layout_named_groups == 0
-        || layout_codes.size() == layout_named_groups;
-    if (codes_are_consistent && group < layout_codes.size()
-        && !layout_codes.at(group).isEmpty()) {
+        layout_codes.isEmpty() || layout_named_groups == 0 || layout_codes.size() == layout_named_groups;
+    if (codes_are_consistent && group < layout_codes.size() && !layout_codes.at(group).isEmpty()) {
         return layout_codes.at(group);
     }
     if (group < layout_names.size() && !layout_names.at(group).isEmpty()) {
@@ -170,16 +164,17 @@ QString current_keyboard_layout_code()
  * @brief Создавать перед массовым обновлением таблицы.
  * Запрещает автоматическую реакцию на изменение содержимого ячеек.
  */
-class TableLoadingRAII {
+class TableLoadingRAII
+{
 public:
-    explicit TableLoadingRAII() noexcept {g_table_is_loading = true;};
-    ~TableLoadingRAII(){g_table_is_loading = false;};
+    explicit TableLoadingRAII() noexcept { g_table_is_loading = true; };
+    ~TableLoadingRAII() { g_table_is_loading = false; };
 };
 
 namespace {
-    namespace pointers {
+namespace pointers {
     QTableWidgetItem *selected_context_table_item = nullptr;
-    }
+}
 }
 
 enum class ExitAction {
@@ -188,12 +183,13 @@ enum class ExitAction {
     Cancel
 };
 
-static ExitAction before_exit_message_box(const QString& title, const QString& question) {
+static ExitAction before_exit_message_box(const QString &title, const QString &question)
+{
     QMessageBox mb(QMessageBox::Question, title, question);
 
     // Использование правильных ролей для кнопок
-    QPushButton* saveButton = mb.addButton(QObject::tr("Да (сохранить)"), QMessageBox::AcceptRole);
-    QPushButton* discardButton = mb.addButton(QObject::tr("Нет (не сохранять)"), QMessageBox::DestructiveRole);
+    QPushButton *saveButton = mb.addButton(QObject::tr("Да (сохранить)"), QMessageBox::AcceptRole);
+    QPushButton *discardButton = mb.addButton(QObject::tr("Нет (не сохранять)"), QMessageBox::DestructiveRole);
 
     mb.addButton(QObject::tr("Отмена"), QMessageBox::RejectRole);
 
@@ -215,11 +211,12 @@ static ExitAction before_exit_message_box(const QString& title, const QString& q
     return ExitAction::Cancel;
 }
 
-static bool question_message_box(const QString& title, const QString& question) {
+static bool question_message_box(const QString &title, const QString &question)
+{
     QMessageBox mb(QMessageBox::Question, title, question);
 
-    QPushButton* yes_button = mb.addButton(QObject::tr("Да"), QMessageBox::DestructiveRole);
-    QPushButton* no_button = mb.addButton(QObject::tr("Нет"), QMessageBox::AcceptRole);
+    QPushButton *yes_button = mb.addButton(QObject::tr("Да"), QMessageBox::DestructiveRole);
+    QPushButton *no_button = mb.addButton(QObject::tr("Нет"), QMessageBox::AcceptRole);
 
     mb.setDefaultButton(no_button);
     no_button->setFocus();
@@ -228,23 +225,27 @@ static bool question_message_box(const QString& title, const QString& question) 
     return mb.clickedButton() == yes_button;
 }
 
-static void information_message_box(const QString& title, const QString& message) {
+static void information_message_box(const QString &title, const QString &message)
+{
     QMessageBox mb(QMessageBox::Information, title, message);
     mb.exec();
 }
 
-static void warning_message_box(const QString& title, const QString& message) {
+static void warning_message_box(const QString &title, const QString &message)
+{
     QMessageBox mb(QMessageBox::Warning, title, message);
     mb.exec();
 }
 
-static void critical_message_box(const QString& title, const QString& message) {
+static void critical_message_box(const QString &title, const QString &message)
+{
     QMessageBox mb(QMessageBox::Critical, title, message);
     mb.exec();
 }
 
 // Очистить содержимое таблицы, сохраняя ее структуру.
-static void clear_table(QTableWidget* widget) {
+static void clear_table(QTableWidget *widget)
+{
     // Элементы сейчас будут удалены — висячий указатель на них недопустим.
     pointers::selected_context_table_item = nullptr;
 
@@ -255,20 +256,22 @@ static void clear_table(QTableWidget* widget) {
 }
 
 // Подсветить пароль если просрочен; вернуть в дефолтное значение цвета, если нет.
-static void highlight_pswd(QTableWidget* widget, int row, const QDate& current_date) {
+static void highlight_pswd(QTableWidget *widget, int row, const QDate &current_date)
+{
     TableLoadingRAII lock;
     auto date_item = widget->item(row, constants::date_column_idx);
     auto pswd_item = widget->item(row, constants::pswd_column_idx);
-    if (!date_item || !pswd_item) return;
-    const auto& date = QDate::fromString(date_item->text(), "yyyy.MM.dd");
-    if (!date.isValid()) return;
+    if (!date_item || !pswd_item)
+        return;
+    const auto &date = QDate::fromString(date_item->text(), "yyyy.MM.dd");
+    if (!date.isValid())
+        return;
     const auto delta = current_date.toJulianDay() - date.toJulianDay(); // Разница в датах.
     const qint64 basic_interval = 365; // Базовый интервал (в днях). В данном случае это год.
-    if ((delta > (basic_interval*3)/4) && (delta < basic_interval)) { // (75..100)% от года - желтый.
+    if ((delta > (basic_interval * 3) / 4) && (delta < basic_interval)) { // (75..100)% от года - желтый.
         pswd_item->setBackground(Qt::yellow);
         qDebug() << "Highlight item yellow: " << delta;
-    }
-    else if (delta >= basic_interval) { // Более 100% от года - красный.
+    } else if (delta >= basic_interval) { // Более 100% от года - красный.
         pswd_item->setBackground(Qt::red);
         qDebug() << "Highlight item red: " << delta;
     } else {
@@ -301,185 +304,164 @@ static bool row_matches_query(const QTableWidget *table, int row, const QString 
     return false;
 }
 
-#define construct_recover_button(button) \
-do { \
-        button = new QPushButton(); \
-        if (!button) { \
-            critical_message_box( \
-                                  QString::fromUtf8("Ошибка создания кнопки"), \
-                                  QString::fromUtf8("Нулевой указатель QPushButton.")); \
-    } else { \
-            const QPixmap icon_map("://images/icons8-restore-page-24.png"); \
-            button->setIcon(QIcon(icon_map)); \
-            button->setIconSize(icon_map.rect().size()); \
-            button->setEnabled(false); \
-            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); \
-            button->setToolTip( \
-                QString::fromUtf8("Восстановить данные из active-хранилища (icons8.com)")); \
-            ui->horizontalLayout->addWidget(button); \
-            connect(button, &QPushButton::clicked, this, &Widget::btn_recover_from_backup_clicked); \
-    } \
-} while(0)
-
-#define construct_create_new_storage_button(button) \
-do { \
-        button = new QPushButton(); \
-        if (!button) { \
-            critical_message_box( \
-                                  QString::fromUtf8("Ошибка создания кнопки"), \
-                                  QString::fromUtf8("Нулевой указатель QPushButton.")); \
-    } else { \
-            const QPixmap icon_map("://images/icons8-key-24.png"); \
-            button->setIcon(QIcon(icon_map)); \
-            button->setIconSize(icon_map.rect().size()); \
-            button->setEnabled(false); \
-            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); \
-            button->setToolTip( \
-                QString::fromUtf8("Перенести данные в новое хранилище (icons8.com)")); \
-            ui->horizontalLayout->addWidget(button); \
-            connect(button, &QPushButton::clicked, this, &Widget::btn_new_storage_with_transfer_clicked); \
-    } \
-} while(0)
-
-#define construct_clear_table_button(button) \
-do { \
-        button = new QPushButton(); \
-        if (!button) { \
-            critical_message_box( \
-                                  QString::fromUtf8("Ошибка создания кнопки"), \
-                                  QString::fromUtf8("Нулевой указатель QPushButton.")); \
-    } else { \
-            const QPixmap icon_map("://images/icons8-clear-24.png"); \
-            button->setIcon(QIcon(icon_map)); \
-            button->setIconSize(icon_map.rect().size()); \
-            button->setEnabled(false); \
-            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); \
-            button->setToolTip( \
-                QString::fromUtf8("Очистить текущую таблицу (icons8.com)")); \
-            ui->horizontalLayout->addWidget(button); \
-            connect(button, &QPushButton::clicked, this, &Widget::btn_clear_table_clicked); \
-    } \
-} while(0)
-
-#define construct_create_usb_key_button(button) \
-do { \
-        button = new QPushButton(); \
-        if (!button) { \
-            critical_message_box( \
-                                  QString::fromUtf8("Ошибка создания кнопки"), \
-                                  QString::fromUtf8("Нулевой указатель QPushButton.")); \
-    } else { \
-            const QPixmap icon_map("://images/icons8-usb-logo-24.png"); \
-            button->setIcon(QIcon(icon_map)); \
-            button->setIconSize(icon_map.rect().size()); \
-            button->setEnabled(false); \
-            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); \
-            button->setToolTip( \
-                QString::fromUtf8("Записать мастер-фразу (ключ) на usb-носитель (icons8.com)")); \
-            ui->horizontalLayout->addWidget(button); \
-            connect(button, &QPushButton::clicked, this, &Widget::btn_create_usb_key_clicked); \
-    } \
-} while(0)
-
-#define configure_table(widget) \
-    do { \
-        widget->setTabKeyNavigation(false); \
-        widget->setFocusPolicy(Qt::ClickFocus); \
-        widget->setSortingEnabled(false); \
-\
-        QStringList table_header{QString::fromUtf8("Логин"), \
-                                 QString::fromUtf8("Пароль"), \
-                                 QString::fromUtf8("Комментарии"), \
-                                 QString::fromUtf8("Дата")}; \
-        widget->setColumnCount(table_header.size()); \
-        widget->setHorizontalHeaderLabels(table_header); \
-        widget->verticalHeader()->setVisible(false); \
-\
-        widget->setColumnWidth(0, 210); \
-        widget->setColumnWidth(1, 200); \
-        widget->setColumnHidden(constants::date_column_idx, true); \
-        widget->horizontalHeader()->setSectionResizeMode(constants::comments_column_idx, \
-                                                         QHeaderView::Stretch); \
-\
-        PassEditDelegate *global_delegate = new PassEditDelegate(widget); \
-        widget->setItemDelegate(global_delegate); \
-\
-        widget->installEventFilter(this); \
-        widget->viewport()->installEventFilter(this); \
-        widget->setEditTriggers(QAbstractItemView::DoubleClicked); \
-        widget->setContextMenuPolicy(Qt::CustomContextMenu); \
-\
-        /* Отключаем деструктивный системный механизм выделения Qt 6.11 */ \
-        widget->setSelectionMode(QAbstractItemView::NoSelection); \
-        widget->setSelectionBehavior(QAbstractItemView::SelectItems); \
-        widget->setStyleSheet( \
-            "QTableWidget { outline: 0; } QTableWidget::item { border: none; }"); \
-\
-        connect(widget, \
-                &QTableWidget::customContextMenuRequested, \
-                this, \
-                &Widget::tableWidget_customContextMenuRequested); \
-        connect(widget, &QTableWidget::itemChanged, this, &Widget::tableWidget_itemChanged); \
-\
-        /* Синхронно обновляем таблицу при перемещении фокуса (клик по любой ячейке) */ \
-        connect(widget->selectionModel(), \
-                &QItemSelectionModel::currentChanged, \
-                this, \
-                [wPtr = widget](const QModelIndex &current, const QModelIndex &previous) { \
-                    Q_UNUSED(previous); \
-                    if (current.isValid() && wPtr) { \
-                        /* update() может быть оптимизирован Qt, viewport()->repaint() принудительно перерисует экран */ \
-                        wPtr->viewport()->repaint(); \
-                    } \
-                }); \
-\
-        /* Двойной клик по-прежнему открывает полноценный рабочий редактор */ \
-        connect(widget, &QTableWidget::itemDoubleClicked, this, [](QTableWidgetItem *item) { \
-            if (item && item->tableWidget() && item->column() == constants::pswd_column_idx) { \
-                item->tableWidget()->editItem(item); \
-            } \
-        }); \
+#define construct_recover_button(button)                                                                               \
+    do {                                                                                                               \
+        button = new QPushButton();                                                                                    \
+        if (!button) {                                                                                                 \
+            critical_message_box(QString::fromUtf8("Ошибка создания кнопки"),                                          \
+                                 QString::fromUtf8("Нулевой указатель QPushButton."));                                 \
+        } else {                                                                                                       \
+            const QPixmap icon_map("://images/icons8-restore-page-24.png");                                            \
+            button->setIcon(QIcon(icon_map));                                                                          \
+            button->setIconSize(icon_map.rect().size());                                                               \
+            button->setEnabled(false);                                                                                 \
+            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);                                             \
+            button->setToolTip(QString::fromUtf8("Восстановить данные из active-хранилища (icons8.com)"));             \
+            ui->horizontalLayout->addWidget(button);                                                                   \
+            connect(button, &QPushButton::clicked, this, &Widget::btn_recover_from_backup_clicked);                    \
+        }                                                                                                              \
     } while (0)
 
-#define configure_actions \
-do { \
-        copyAct = new QAction(QIcon(), \
-                              tr("&Копировать ячейку"), this); \
-        copyAct->setShortcuts(QKeySequence::Copy); \
-        copyAct->setShortcutContext(Qt::WidgetWithChildrenShortcut); /* <--- ДОБАВИТЬ */ \
-        connect(copyAct, &QAction::triggered, this, &Widget::copy_to_clipboard); \
-    \
-        removeAct = new QAction(QIcon(), \
-                                tr("&Удалить строку"), this); \
-        removeAct->setShortcut(QKeySequence::Delete); /* Лучше setShortcut вместо setShortcuts */ \
-        removeAct->setShortcutContext(Qt::WidgetWithChildrenShortcut); /* <--- ДОБАВИТЬ */ \
-        connect(removeAct, &QAction::triggered, this, &Widget::delete_row); \
-    \
-        updatePassAct = new QAction(QIcon(), \
-                                    tr("&Обновить пароль"), this); \
-        connect(updatePassAct, &QAction::triggered, this, &Widget::update_pass); \
-    \
-        showPassAct = new QAction(QIcon(), \
-                                  tr("&Показать пароль"), this); \
-        connect(showPassAct, &QAction::triggered, this, &Widget::show_pass); \
-    \
-        showPassDateAct = new QAction(QIcon(), \
-                                      tr("&Показать дату изменения пароля"), this); \
-        connect(showPassDateAct, &QAction::triggered, this, &Widget::show_pass_date); \
-} while(0)
+#define construct_create_new_storage_button(button)                                                                    \
+    do {                                                                                                               \
+        button = new QPushButton();                                                                                    \
+        if (!button) {                                                                                                 \
+            critical_message_box(QString::fromUtf8("Ошибка создания кнопки"),                                          \
+                                 QString::fromUtf8("Нулевой указатель QPushButton."));                                 \
+        } else {                                                                                                       \
+            const QPixmap icon_map("://images/icons8-key-24.png");                                                     \
+            button->setIcon(QIcon(icon_map));                                                                          \
+            button->setIconSize(icon_map.rect().size());                                                               \
+            button->setEnabled(false);                                                                                 \
+            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);                                             \
+            button->setToolTip(QString::fromUtf8("Перенести данные в новое хранилище (icons8.com)"));                  \
+            ui->horizontalLayout->addWidget(button);                                                                   \
+            connect(button, &QPushButton::clicked, this, &Widget::btn_new_storage_with_transfer_clicked);              \
+        }                                                                                                              \
+    } while (0)
 
+#define construct_clear_table_button(button)                                                                           \
+    do {                                                                                                               \
+        button = new QPushButton();                                                                                    \
+        if (!button) {                                                                                                 \
+            critical_message_box(QString::fromUtf8("Ошибка создания кнопки"),                                          \
+                                 QString::fromUtf8("Нулевой указатель QPushButton."));                                 \
+        } else {                                                                                                       \
+            const QPixmap icon_map("://images/icons8-clear-24.png");                                                   \
+            button->setIcon(QIcon(icon_map));                                                                          \
+            button->setIconSize(icon_map.rect().size());                                                               \
+            button->setEnabled(false);                                                                                 \
+            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);                                             \
+            button->setToolTip(QString::fromUtf8("Очистить текущую таблицу (icons8.com)"));                            \
+            ui->horizontalLayout->addWidget(button);                                                                   \
+            connect(button, &QPushButton::clicked, this, &Widget::btn_clear_table_clicked);                            \
+        }                                                                                                              \
+    } while (0)
+
+#define construct_create_usb_key_button(button)                                                                        \
+    do {                                                                                                               \
+        button = new QPushButton();                                                                                    \
+        if (!button) {                                                                                                 \
+            critical_message_box(QString::fromUtf8("Ошибка создания кнопки"),                                          \
+                                 QString::fromUtf8("Нулевой указатель QPushButton."));                                 \
+        } else {                                                                                                       \
+            const QPixmap icon_map("://images/icons8-usb-logo-24.png");                                                \
+            button->setIcon(QIcon(icon_map));                                                                          \
+            button->setIconSize(icon_map.rect().size());                                                               \
+            button->setEnabled(false);                                                                                 \
+            button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);                                             \
+            button->setToolTip(QString::fromUtf8("Записать мастер-фразу (ключ) на usb-носитель (icons8.com)"));        \
+            ui->horizontalLayout->addWidget(button);                                                                   \
+            connect(button, &QPushButton::clicked, this, &Widget::btn_create_usb_key_clicked);                         \
+        }                                                                                                              \
+    } while (0)
+
+#define configure_table(widget)                                                                                                                                            \
+    do {                                                                                                                                                                   \
+        widget->setTabKeyNavigation(false);                                                                                                                                \
+        widget->setFocusPolicy(Qt::ClickFocus);                                                                                                                            \
+        widget->setSortingEnabled(false);                                                                                                                                  \
+                                                                                                                                                                           \
+        QStringList table_header{QString::fromUtf8("Логин"), QString::fromUtf8("Пароль"),                                                                                  \
+                                 QString::fromUtf8("Комментарии"), QString::fromUtf8("Дата")};                                                                             \
+        widget->setColumnCount(table_header.size());                                                                                                                       \
+        widget->setHorizontalHeaderLabels(table_header);                                                                                                                   \
+        widget->verticalHeader()->setVisible(false);                                                                                                                       \
+                                                                                                                                                                           \
+        widget->setColumnWidth(0, 210);                                                                                                                                    \
+        widget->setColumnWidth(1, 200);                                                                                                                                    \
+        widget->setColumnHidden(constants::date_column_idx, true);                                                                                                         \
+        widget->horizontalHeader()->setSectionResizeMode(constants::comments_column_idx, QHeaderView::Stretch);                                                            \
+                                                                                                                                                                           \
+        PassEditDelegate *global_delegate = new PassEditDelegate(widget);                                                                                                  \
+        widget->setItemDelegate(global_delegate);                                                                                                                          \
+                                                                                                                                                                           \
+        widget->installEventFilter(this);                                                                                                                                  \
+        widget->viewport()->installEventFilter(this);                                                                                                                      \
+        widget->setEditTriggers(QAbstractItemView::DoubleClicked);                                                                                                         \
+        widget->setContextMenuPolicy(Qt::CustomContextMenu);                                                                                                               \
+                                                                                                                                                                           \
+        /* Отключаем деструктивный системный механизм выделения Qt 6.11 */                                                 \
+        widget->setSelectionMode(QAbstractItemView::NoSelection);                                                                                                          \
+        widget->setSelectionBehavior(QAbstractItemView::SelectItems);                                                                                                      \
+        widget->setStyleSheet("QTableWidget { outline: 0; } QTableWidget::item { border: none; }");                                                                        \
+                                                                                                                                                                           \
+        connect(widget, &QTableWidget::customContextMenuRequested, this,                                                                                                   \
+                &Widget::tableWidget_customContextMenuRequested);                                                                                                          \
+        connect(widget, &QTableWidget::itemChanged, this, &Widget::tableWidget_itemChanged);                                                                               \
+                                                                                                                                                                           \
+        /* Синхронно обновляем таблицу при перемещении фокуса (клик по любой ячейке) */                      \
+        connect(widget->selectionModel(), &QItemSelectionModel::currentChanged, this,                                                                                      \
+                [wPtr = widget](const QModelIndex &current, const QModelIndex &previous) {                                                                                 \
+                    Q_UNUSED(previous);                                                                                                                                    \
+                    if (current.isValid() && wPtr) {                                                                                                                       \
+                        /* update() может быть оптимизирован Qt, viewport()->repaint() принудительно перерисует экран */ \
+                        wPtr->viewport()->repaint();                                                                                                                       \
+                    }                                                                                                                                                      \
+                });                                                                                                                                                        \
+                                                                                                                                                                           \
+        /* Двойной клик по-прежнему открывает полноценный рабочий редактор */                                      \
+        connect(widget, &QTableWidget::itemDoubleClicked, this, [](QTableWidgetItem *item) {                                                                               \
+            if (item && item->tableWidget() && item->column() == constants::pswd_column_idx) {                                                                             \
+                item->tableWidget()->editItem(item);                                                                                                                       \
+            }                                                                                                                                                              \
+        });                                                                                                                                                                \
+    } while (0)
+
+#define configure_actions                                                                                              \
+    do {                                                                                                               \
+        copyAct = new QAction(QIcon(), tr("&Копировать ячейку"), this);                                                \
+        copyAct->setShortcuts(QKeySequence::Copy);                                                                     \
+        copyAct->setShortcutContext(Qt::WidgetWithChildrenShortcut); /* <--- ДОБАВИТЬ */                       \
+        connect(copyAct, &QAction::triggered, this, &Widget::copy_to_clipboard);                                       \
+                                                                                                                       \
+        removeAct = new QAction(QIcon(), tr("&Удалить строку"), this);                                                 \
+        removeAct->setShortcut(QKeySequence::Delete); /* Лучше setShortcut вместо setShortcuts */           \
+        removeAct->setShortcutContext(Qt::WidgetWithChildrenShortcut); /* <--- ДОБАВИТЬ */                     \
+        connect(removeAct, &QAction::triggered, this, &Widget::delete_row);                                            \
+                                                                                                                       \
+        updatePassAct = new QAction(QIcon(), tr("&Обновить пароль"), this);                                            \
+        connect(updatePassAct, &QAction::triggered, this, &Widget::update_pass);                                       \
+                                                                                                                       \
+        showPassAct = new QAction(QIcon(), tr("&Показать пароль"), this);                                              \
+        connect(showPassAct, &QAction::triggered, this, &Widget::show_pass);                                           \
+                                                                                                                       \
+        showPassDateAct = new QAction(QIcon(), tr("&Показать дату изменения пароля"), this);                           \
+        connect(showPassDateAct, &QAction::triggered, this, &Widget::show_pass_date);                                  \
+    } while (0)
 
 #ifdef QT_DEBUG
 /**
  * @brief Тест на корректность функций "вперед-назад" генераторов гаммы с проверкой значений.
  */
-static int run_test() {
+static int run_test()
+{
     constexpr int offset = 120'000;
     constexpr int base_size = 64;
     const int total_steps = offset + base_size;
 
     QFutureWatcher<std::shared_ptr<lfsr_rng::Generators>> watcher_enc;
-    lfsr_rng::STATE state_inner {2929, 14359, 45922, 39695, 53744, 53089, 18177, 45209};
+    lfsr_rng::STATE state_inner{2929, 14359, 45922, 39695, 53744, 53089, 18177, 45209};
 
     watcher_enc.setFuture(password::worker->seed(state_inner));
     watcher_enc.waitForFinished();
@@ -550,24 +532,22 @@ static int run_test() {
 }
 #endif
 
-Widget::Widget(QWidget *parent)
-    : QWidget(parent)
-    , ui(new Ui::Widget)
+Widget::Widget(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
 {
-    #ifdef QT_DEBUG
+#ifdef QT_DEBUG
     const auto result = run_test();
     if (result < 0) {
         critical_message_box("", QString::fromUtf8("Не пройден критический тест."));
         return;
     }
-    #endif
+#endif
 
     ui->setupUi(this);
     QString app_title = QString::fromUtf8("AllPass 128-bit ");
     // Версия ПО; она же — метка формата в файле хранилища.
     app_title.append(QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX));
     app_title.append(QString::fromUtf8(" - Менеджер паролей"));
-    this->setWindowTitle( app_title );
+    this->setWindowTitle(app_title);
 
     connect(this, &Widget::master_phrase_ready, this, &Widget::set_master_key);
     connect(this, &Widget::master_key_set, this, &Widget::finish_master_key);
@@ -598,9 +578,7 @@ Widget::Widget(QWidget *parent)
     configure_table(ui->tableWidget);
 
     // Поиск: фильтрует только видимость строк, данные таблицы не меняются.
-    connect(ui->searchLineEdit, &QLineEdit::textChanged, this, [this]() {
-        apply_filter();
-    });
+    connect(ui->searchLineEdit, &QLineEdit::textChanged, this, [this]() { apply_filter(); });
     ui->searchLineEdit->installEventFilter(this);
 
     // Ctrl+F — переход к полю поиска из любого места окна.
@@ -618,7 +596,8 @@ Widget::Widget(QWidget *parent)
     ui->tableWidget->addAction(copyAct);
     ui->tableWidget->addAction(removeAct);
 
-    connect(&watcher_seed_pass_gen, &QFutureWatcher<lfsr_rng::Generators>::finished, this, &Widget::finish_password_generator);
+    connect(&watcher_seed_pass_gen, &QFutureWatcher<lfsr_rng::Generators>::finished, this,
+            &Widget::finish_password_generator);
 
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     auto decryptedPinBytes = utils_global::get_global_pin_decrypted();
@@ -724,10 +703,8 @@ void Widget::closeEvent(QCloseEvent *event)
     }
 
     // 1. Спрашиваем пользователя только если есть несохраненные данные
-    ExitAction action = before_exit_message_box(
-        tr("Подтверждение выхода"),
-        tr("Сохранить изменения в таблице перед выходом?")
-        );
+    ExitAction action =
+        before_exit_message_box(tr("Подтверждение выхода"), tr("Сохранить изменения в таблице перед выходом?"));
 
     if (action == ExitAction::SaveAndExit) {
         // 2. Пытаемся сохранить
@@ -739,11 +716,9 @@ void Widget::closeEvent(QCloseEvent *event)
             QMessageBox::critical(this, tr("Ошибка"), tr("Не удалось сохранить данные. Выход отменен."));
             event->ignore();
         }
-    }
-    else if (action == ExitAction::DiscardAndExit) {
+    } else if (action == ExitAction::DiscardAndExit) {
         event->accept(); // Закрываем без сохранения
-    }
-    else {
+    } else {
         event->ignore(); // Пользователь нажал "Отмена" или Esc
     }
 }
@@ -795,10 +770,8 @@ void Widget::copy_to_clipboard()
     if (target_column == constants::pswd_column_idx) {
         clipboard->setText(direct_text);
 
-        QModelIndex modelIndex = item_to_copy
-                                     ? ui->tableWidget->model()->index(item_to_copy->row(),
-                                                                       item_to_copy->column())
-                                     : current_index;
+        QModelIndex modelIndex =
+            item_to_copy ? ui->tableWidget->model()->index(item_to_copy->row(), item_to_copy->column()) : current_index;
 
         QPersistentModelIndex pIndex(modelIndex);
         int timeoutMs = 30 * 1000;
@@ -811,22 +784,17 @@ void Widget::copy_to_clipboard()
         QElapsedTimer elapsedTimer;
         elapsedTimer.start();
 
-        connect(timer,
-                &QTimer::timeout,
-                this,
+        connect(timer, &QTimer::timeout, this,
                 [this, pIndex, clipboard, timer, timeoutMs, elapsedTimer, direct_text]() mutable {
                     // Если строку/ячейку удалили посреди работы таймера
                     if (!pIndex.isValid()) {
                         // 1. Проверяем, совпадает ли текущий текст в буфере ОС с нашим паролем
                         if (clipboard->text() == direct_text) {
-                            clipboard
-                                ->clear(); // Намертво выжигаем пароль из памяти операционной системы!
+                            clipboard->clear(); // Намертво выжигаем пароль из памяти операционной системы!
 
                             if (this->isActiveWindow()) {
-                                QMessageBox::information(
-                                    this,
-                                    tr("Безопасность"),
-                                    tr("Строка удалена. Буфер обмена принудительно очищен."));
+                                QMessageBox::information(this, tr("Безопасность"),
+                                                         tr("Строка удалена. Буфер обмена принудительно очищен."));
                             }
                         }
 
@@ -855,9 +823,7 @@ void Widget::copy_to_clipboard()
                             currentItem->setData(roles::AnimationRole, QBrush(gradient));
                         } else {
                             TableLoadingRAII lock;
-                            ui->tableWidget->model()->setData(pIndex,
-                                                              QBrush(gradient),
-                                                              roles::AnimationRole);
+                            ui->tableWidget->model()->setData(pIndex, QBrush(gradient), roles::AnimationRole);
                         }
 
                         ui->tableWidget->viewport()->update(ui->tableWidget->visualRect(pIndex));
@@ -870,9 +836,7 @@ void Widget::copy_to_clipboard()
                             currentItem->setData(roles::AnimationRole, QVariant());
                         } else {
                             TableLoadingRAII lock;
-                            ui->tableWidget->model()->setData(pIndex,
-                                                              QVariant(),
-                                                              roles::AnimationRole);
+                            ui->tableWidget->model()->setData(pIndex, QVariant(), roles::AnimationRole);
                         }
 
                         highlight_pswd(ui->tableWidget, pIndex.row(), QDate::currentDate());
@@ -882,9 +846,7 @@ void Widget::copy_to_clipboard()
                         if (current_clipboard_text == direct_text) {
                             clipboard->clear();
                             if (this->isActiveWindow()) {
-                                QMessageBox::information(this,
-                                                         tr("Безопасность"),
-                                                         tr("Буфер обмена очищен."));
+                                QMessageBox::information(this, tr("Безопасность"), tr("Буфер обмена очищен."));
                             }
                         }
 
@@ -905,10 +867,11 @@ void Widget::copy_to_clipboard()
     pointers::selected_context_table_item = nullptr;
 }
 
-void Widget::delete_row() {
+void Widget::delete_row()
+{
     // Вычисляем индекс строки для удаления
-    const int row = !pointers::selected_context_table_item ? ui->tableWidget->currentRow() :
-                        pointers::selected_context_table_item->row();
+    const int row = !pointers::selected_context_table_item ? ui->tableWidget->currentRow()
+                                                           : pointers::selected_context_table_item->row();
 
     // Если строка не выбрана (индекс -1), ничего не делаем и выходим
     if (row < 0 || row >= ui->tableWidget->rowCount()) {
@@ -916,10 +879,8 @@ void Widget::delete_row() {
     }
 
     // Спрашиваем пользователя только тогда, когда строка действительно есть
-    if (!question_message_box(
-            tr("Удаление текущей строки"),
-            tr("Вы действительно хотите удалить выделенную строку?")))
-    {
+    if (!question_message_box(tr("Удаление текущей строки"),
+                              tr("Вы действительно хотите удалить выделенную строку?"))) {
         return;
     }
 
@@ -946,9 +907,8 @@ void Widget::update_pass()
         QString old_data = pointers::selected_context_table_item->data(Qt::DisplayRole).toString();
         old_data.detach();
         if (!old_data.isEmpty()) {
-            if (!question_message_box(
-                    tr("Замена текущего пароля новым"),
-                    tr("Вы действительно хотите заменить выделенный пароль новым?"))) {
+            if (!question_message_box(tr("Замена текущего пароля новым"),
+                                      tr("Вы действительно хотите заменить выделенный пароль новым?"))) {
                 utils::erase_string(old_data); // Затираем временную копию старого пароля
                 return;
             }
@@ -983,13 +943,11 @@ void Widget::update_pass()
         // переменной pswd в стеке UI-потока перед выходом из функции!
         utils::erase_string(pswd);
 
-        information_message_box(QString::fromUtf8("Успех"),
-                                QString::fromUtf8("Пароль был обновлен"));
+        information_message_box(QString::fromUtf8("Успех"), QString::fromUtf8("Пароль был обновлен"));
     }
 
     pointers::selected_context_table_item = nullptr;
 }
-
 
 void Widget::show_pass()
 {
@@ -1003,8 +961,7 @@ void Widget::show_pass()
     if (pswd.isEmpty()) {
         utils::erase_string(pswd);
         pointers::selected_context_table_item = nullptr;
-        information_message_box(QString::fromUtf8("Просмотр пароля"),
-                                QString::fromUtf8("Ячейка пуста."));
+        information_message_box(QString::fromUtf8("Просмотр пароля"), QString::fromUtf8("Ячейка пуста."));
         return;
     }
 
@@ -1061,7 +1018,6 @@ void Widget::show_pass()
     pointers::selected_context_table_item = nullptr;
 }
 
-
 void Widget::show_pass_date()
 {
     if (!pointers::selected_context_table_item) {
@@ -1114,8 +1070,7 @@ void Widget::finish_master_key()
             ui->lbl_active_storage->setText(QString::fromUtf8(" Активное хранилище: недоступно."));
         }
     } else {
-        warning_message_box(QString::fromUtf8("Неудача"),
-                            QString::fromUtf8("Ключ не был установлен."));
+        warning_message_box(QString::fromUtf8("Неудача"), QString::fromUtf8("Ключ не был установлен."));
     }
 
     // Любой исход уже обработан: ключи автоконвертации больше не нужны
@@ -1136,8 +1091,7 @@ void Widget::finish_password_generator()
         emit master_key_set();
     } else {
         ui->btn_generate->setEnabled(false);
-        warning_message_box(QString::fromUtf8("Неудача"),
-                   QString::fromUtf8("Генератор паролей не был установлен."));
+        warning_message_box(QString::fromUtf8("Неудача"), QString::fromUtf8("Генератор паролей не был установлен."));
     }
 }
 
@@ -1151,8 +1105,8 @@ QByteArray Widget::ask_master_phrase(bool repeat_only)
 
 void Widget::update_master_phrase()
 {
-    QByteArray textBytes;   // Сырые UTF-8 байты мастер-фразы
-    QString storage_name;   // Имя хранилища, выведенное из фразы (без USB-ключа)
+    QByteArray textBytes; // Сырые UTF-8 байты мастер-фразы
+    QString storage_name; // Имя хранилища, выведенное из фразы (без USB-ключа)
     // Режим хэширования, с которым будет открыто (или создано) хранилище.
     HashMode hash_mode = HashMode::V4;
 
@@ -1168,10 +1122,8 @@ void Widget::update_master_phrase()
     // Хранилище считается существующим и при наличии только скрытой
     // резервной копии: иначе после удаления основного файла режим хэширования
     // был бы определён неверно и legacy-бэкап не расшифровался бы.
-    const auto storage_exists = [this](const QString &name)
-    {
-        return storage_manager->FileIsExist(name)
-               || storage_manager->BackupFileIsExist(name);
+    const auto storage_exists = [this](const QString &name) {
+        return storage_manager->FileIsExist(name) || storage_manager->BackupFileIsExist(name);
     };
 
     if (!g_use_usb_token) {
@@ -1186,8 +1138,7 @@ void Widget::update_master_phrase()
         // Имя хранилища — детерминированная функция мастер-фразы и режима
         // хэширования. Проверяем три варианта: актуальный v4 (v4.00/v4.01),
         // исправленный v3.02 и старый v3.00/v3.01. Первым ищем текущий формат.
-        const auto make_name = [&textBytes](HashMode mode)
-        {
+        const auto make_name = [&textBytes](HashMode mode) {
             auto hash = utils_global::gen_hash_for_storage(textBytes, mode);
             QString name = utils_global::generate_storage_name(hash, mode);
             utils::clear_lfsr_hash(hash);
@@ -1226,16 +1177,14 @@ void Widget::update_master_phrase()
             // Метка версии в файле авторитетнее имени: база могла быть
             // сконвертирована на месте, сохранив прежнее имя.
             const QString label = storage_manager->ReadVersionLabel(found_name);
-            hash_mode = utils_global::is_known_version_label(label)
-                            ? utils_global::hash_mode_from_label(label)
-                            : found_mode;
+            hash_mode =
+                utils_global::is_known_version_label(label) ? utils_global::hash_mode_from_label(label) : found_mode;
 
             if (hash_mode != HashMode::V4) {
                 // Пока байты фразы ещё в памяти, готовим ключи v4 для
                 // автоконвертации при загрузке.
                 mConversionEnc = utils_global::gen_hash_for_encryption(textBytes, HashMode::V4);
-                mConversionInner
-                    = utils_global::gen_hash_for_inner_encryption(textBytes, HashMode::V4);
+                mConversionInner = utils_global::gen_hash_for_inner_encryption(textBytes, HashMode::V4);
                 mConversionPending = true;
             }
         } else {
@@ -1268,20 +1217,20 @@ void Widget::update_master_phrase()
         }
     }
     // Структура для возврата трех хэшей одновременно
-    struct DecoupledHashes {
+    struct DecoupledHashes
+    {
         lfsr_hash::u128 storage;
         lfsr_hash::u128 encryption;
         lfsr_hash::u128 inner_encryption;
         QString key_name;
     };
     constexpr size_t single_hash_size = sizeof(lfsr_hash::u128); // 16 байт
-    DecoupledHashes result = { {0,0}, {0,0}, {0,0} };
+    DecoupledHashes result = {{0, 0}, {0, 0}, {0, 0}};
 
-    if (g_use_usb_token)
-    {
+    if (g_use_usb_token) {
         // Подготавливаем список имён
         QStringList items;
-        for (auto& data : std::as_const(*g_usb_hashes)) {
+        for (auto &data : std::as_const(*g_usb_hashes)) {
             const auto total_bytes = data.size();
             const char *src_ptr = data.constData();
             // Извлекаем имя ключа
@@ -1301,9 +1250,7 @@ void Widget::update_master_phrase()
             collator.setCaseSensitivity(Qt::CaseInsensitive);
             collator.setNumericMode(true);
             std::sort(items.begin(), items.end(),
-                      [&collator](const QString &lhs, const QString &rhs) {
-                          return collator.compare(lhs, rhs) > 0;
-                      });
+                      [&collator](const QString &lhs, const QString &rhs) { return collator.compare(lhs, rhs) > 0; });
         }
 
         QInputDialog dialog(this);
@@ -1318,8 +1265,8 @@ void Widget::update_master_phrase()
         // Гарантируем, что системные флаги окна стандартные (крестик на месте)
         dialog.setWindowFlags(dialog.windowFlags() | Qt::WindowCloseButtonHint);
 
-        if (QDialogButtonBox* buttonBox = dialog.findChild<QDialogButtonBox*>()) {
-            if (QPushButton* cancelBtn = buttonBox->button(QDialogButtonBox::Cancel)) {
+        if (QDialogButtonBox *buttonBox = dialog.findChild<QDialogButtonBox *>()) {
+            if (QPushButton *cancelBtn = buttonBox->button(QDialogButtonBox::Cancel)) {
                 cancelBtn->setToolTip(tr("Будет предложен ввод мастер-фразы"));
             }
         }
@@ -1328,13 +1275,13 @@ void Widget::update_master_phrase()
         // Запускаем окно и проверяем, что нажал пользователь
         if (dialog.exec() == QDialog::Accepted) {
             // Пользователь выбрал элемент и нажал "Выбрать" (или Enter)
-            selected_item = dialog.textValue();            
+            selected_item = dialog.textValue();
         } else {
             g_use_usb_token = false;
             return;
         }
 
-        for (auto& data : std::as_const(*g_usb_hashes)) {
+        for (auto &data : std::as_const(*g_usb_hashes)) {
             const auto total_bytes = data.size();
             // Нужны 48 байт хэшей + непустое имя ключа.
             if (total_bytes <= static_cast<int>(3 * single_hash_size))
@@ -1348,8 +1295,8 @@ void Widget::update_master_phrase()
             if (selected_item != QString::fromUtf8(src_ptr + offset, total_bytes - offset))
                 continue;
 
-            std::copy_n(src_ptr,      8, reinterpret_cast<char *>(&result.storage.first));
-            std::copy_n(src_ptr + 8,  8, reinterpret_cast<char *>(&result.storage.second));
+            std::copy_n(src_ptr, 8, reinterpret_cast<char *>(&result.storage.first));
+            std::copy_n(src_ptr + 8, 8, reinterpret_cast<char *>(&result.storage.second));
 
             std::copy_n(src_ptr + 16, 8, reinterpret_cast<char *>(&result.encryption.first));
             std::copy_n(src_ptr + 24, 8, reinterpret_cast<char *>(&result.encryption.second));
@@ -1375,10 +1322,8 @@ void Widget::update_master_phrase()
 
     storage_manager->BeforeUpdate();
     {
-        lfsr_hash::u128 hash
-            = utils_global::gen_hash_for_pass_gen(textBytes,
-                                                  std::random_device{}(),
-                                                  hash_mode); // каждый раз разный
+        lfsr_hash::u128 hash = utils_global::gen_hash_for_pass_gen(textBytes, std::random_device{}(),
+                                                                   hash_mode); // каждый раз разный
         utils_global::fill_key_by_hash128(hash);
         utils::clear_lfsr_hash(hash);
     }
@@ -1388,29 +1333,24 @@ void Widget::update_master_phrase()
         if (g_use_usb_token) {
             // Сообщение о непригодном ключе: токен помнит v3-хэши, а база уже
             // переведена в v4, поэтому расшифровать её этим ключом нельзя.
-            const auto report_stale_key = [this]()
-            {
+            const auto report_stale_key = [this]() {
                 g_use_usb_token = false;
                 for (QByteArray &h : *g_usb_hashes) {
                     utils::erase_raw_bytes(reinterpret_cast<uint8_t *>(h.data()), h.size());
                 }
                 g_usb_hashes->clear();
-                warning_message_box(
-                    QString::fromUtf8("Ключ устарел."),
-                    QString::fromUtf8("Хранилище было переведено в новый формат, "
-                                      "и этот USB-ключ к нему больше не подходит. "
-                                      "Введите мастер-фразу, чтобы продолжить, "
-                                      "и при необходимости создайте новый ключ."));
+                warning_message_box(QString::fromUtf8("Ключ устарел."),
+                                    QString::fromUtf8("Хранилище было переведено в новый формат, "
+                                                      "и этот USB-ключ к нему больше не подходит. "
+                                                      "Введите мастер-фразу, чтобы продолжить, "
+                                                      "и при необходимости создайте новый ключ."));
             };
 
             // Токен хранит хэши, вычисленные в том режиме, в котором создавался
             // ключ, поэтому имя проверяем во всех поддерживаемых режимах.
-            const QString v4_name
-                = utils_global::generate_storage_name(result.storage, HashMode::V4);
-            const QString fixed_name
-                = utils_global::generate_storage_name(result.storage, HashMode::V3Fixed);
-            const QString legacy_name
-                = utils_global::generate_storage_name(result.storage, HashMode::V3Legacy);
+            const QString v4_name = utils_global::generate_storage_name(result.storage, HashMode::V4);
+            const QString fixed_name = utils_global::generate_storage_name(result.storage, HashMode::V3Fixed);
+            const QString legacy_name = utils_global::generate_storage_name(result.storage, HashMode::V3Legacy);
 
             QString found_name;
             HashMode found_mode = HashMode::V4;
@@ -1430,13 +1370,11 @@ void Widget::update_master_phrase()
                 // Имя могло остаться старым после конвертации на месте —
                 // режим содержимого определяется меткой версии в файле.
                 const QString label = storage_manager->ReadVersionLabel(found_name);
-                hash_mode = utils_global::is_known_version_label(label)
-                                ? utils_global::hash_mode_from_label(label)
-                                : found_mode;
+                hash_mode = utils_global::is_known_version_label(label) ? utils_global::hash_mode_from_label(label)
+                                                                        : found_mode;
             } else if (storage_manager->ConvertedBackupExists(v4_name)
                        || storage_manager->ConvertedBackupExists(fixed_name)
-                       || storage_manager->ConvertedBackupExists(legacy_name)
-                       || storage_manager->AnyStorageExists()) {
+                       || storage_manager->ConvertedBackupExists(legacy_name) || storage_manager->AnyStorageExists()) {
                 // Токен не нашёл ни старое имя, ни новое, но в каталоге есть
                 // хранилище (например, база уже переведена в v4, а ключ
                 // помнит хэши v3). Не создаём пустую базу — предлагаем
@@ -1455,21 +1393,20 @@ void Widget::update_master_phrase()
         // Точная версия (v3.00/v3.01) уточнится при чтении файла; здесь нужен
         // корректный режим на случай сохранения до загрузки.
         storage_manager->SetVersionLabel(utils_global::version_label_for_mode(hash_mode));
-        storage_manager->SetName( storage_name );
-        storage_manager->SetTmpName( storage_name );
+        storage_manager->SetName(storage_name);
+        storage_manager->SetTmpName(storage_name);
     }
     {
-        lfsr_hash::u128 hash_enc = g_use_usb_token ? result.encryption
-                                                   : utils_global::gen_hash_for_encryption(
-                                                         textBytes, hash_mode); // на usb-токен
+        lfsr_hash::u128 hash_enc = g_use_usb_token
+                                       ? result.encryption
+                                       : utils_global::gen_hash_for_encryption(textBytes, hash_mode); // на usb-токен
         lfsr_rng::STATE state = utils::fill_state_by_hash(hash_enc);
         watcher_seed_enc_gen.setFuture(password::worker->seed(state));
         watcher_seed_dec_gen.setFuture(password::worker->seed(state));
 
-        lfsr_hash::u128 hash_enc_inner = g_use_usb_token
-                                             ? result.inner_encryption
-                                             : utils_global::gen_hash_for_inner_encryption(
-                                                   textBytes, hash_mode); // на usb-токен
+        lfsr_hash::u128 hash_enc_inner =
+            g_use_usb_token ? result.inner_encryption
+                            : utils_global::gen_hash_for_inner_encryption(textBytes, hash_mode); // на usb-токен
         lfsr_rng::STATE state_inner = utils::fill_state_by_hash(hash_enc_inner);
         watcher_seed_enc_inner_gen.setFuture(password::worker->seed(state_inner));
         watcher_seed_dec_inner_gen.setFuture(password::worker->seed(state_inner));
@@ -1491,7 +1428,7 @@ void Widget::update_master_phrase()
     }
     storage_manager->AfterUpdate();
     if (g_new_storage_with_transfer_mode && storage_manager->WasUpdated()) {
-        const QTableWidget* const table = ui->tableWidget;
+        const QTableWidget *const table = ui->tableWidget;
         storage_manager->SaveToStorage(table);
         g_new_storage_with_transfer_mode = false;
     }
@@ -1517,10 +1454,10 @@ void Widget::update_master_phrase()
 void Widget::set_master_key()
 {
     lfsr_rng::STATE state; // key => state => password generator
-    for (int i=0; i<password::key->N(); ++i) {
+    for (int i = 0; i < password::key->N(); ++i) {
         state[i] = static_cast<uint16_t>(password::key->get_key(i));
     }
-    watcher_seed_pass_gen.setFuture( password::worker->seed(state) );
+    watcher_seed_pass_gen.setFuture(password::worker->seed(state));
     password::key->clear();
     utils::clear_lfsr_rng_state(state);
 }
@@ -1569,7 +1506,7 @@ void Widget::insert_new_password()
     // Секция даты
     {
         QString date = QDate::currentDate().toString("yyyy.MM.dd");
-        QTableWidgetItem* item = new QTableWidgetItem();
+        QTableWidgetItem *item = new QTableWidgetItem();
         item->setText(date);
         ui->tableWidget->setItem(row, constants::date_column_idx, item);
     }
@@ -1628,8 +1565,8 @@ void Widget::tableWidget_customContextMenuRequested(const QPoint &pos)
     QModelIndex index = ui->tableWidget->indexAt(pos);
 
     // Привязываем элемент, по которому кликнули (будет nullptr, если клик по пустому месту)
-    pointers::selected_context_table_item = index.isValid() ?
-                                                ui->tableWidget->item(index.row(), index.column()) : nullptr;
+    pointers::selected_context_table_item =
+        index.isValid() ? ui->tableWidget->item(index.row(), index.column()) : nullptr;
 
     // Если кликнули по пустому месту И в таблице вообще ничего не выбрано — меню не показываем
     if (!pointers::selected_context_table_item && !ui->tableWidget->currentItem()) {
@@ -1707,8 +1644,7 @@ bool Widget::clipboard_source_date(const QString &pasted, QString &source_date) 
 
     // ...и оно всё ещё должно совпадать с паролем строки-источника:
     // если его успели изменить, дату оттуда брать нельзя.
-    QTableWidgetItem *source_item
-        = ui->tableWidget->item(source_index.row(), source_index.column());
+    QTableWidgetItem *source_item = ui->tableWidget->item(source_index.row(), source_index.column());
     if (!source_item) {
         return false;
     }
@@ -1720,8 +1656,7 @@ bool Widget::clipboard_source_date(const QString &pasted, QString &source_date) 
         return false;
     }
 
-    if (auto *source_date_item
-        = ui->tableWidget->item(source_index.row(), constants::date_column_idx)) {
+    if (auto *source_date_item = ui->tableWidget->item(source_index.row(), constants::date_column_idx)) {
         source_date = source_date_item->text();
     } else {
         source_date.clear();
@@ -1770,27 +1705,21 @@ void Widget::handle_password_date_change(QTableWidgetItem *pswd_item)
     // Диалог показываем после завершения редактирования ячейки: модальное
     // окно внутри setModelData() ломает фокус таблицы. Дата уже стоит
     // сегодняшняя, поэтому при закрытии диалога ничего не теряется.
-    const QPersistentModelIndex date_index(
-        ui->tableWidget->model()->index(row, constants::date_column_idx));
+    const QPersistentModelIndex date_index(ui->tableWidget->model()->index(row, constants::date_column_idx));
     QTimer::singleShot(0, this, [this, date_index, old_date, today]() {
-        auto *date_item = date_index.isValid()
-                              ? ui->tableWidget->item(date_index.row(), date_index.column())
-                              : nullptr;
+        auto *date_item = date_index.isValid() ? ui->tableWidget->item(date_index.row(), date_index.column()) : nullptr;
         // Пока диалог ждал, строку могли удалить или дату — изменить.
         if (!date_item || date_item->text() != today) {
             return;
         }
 
-        QMessageBox mb(QMessageBox::Question,
-                       tr("Дата изменения пароля"),
+        QMessageBox mb(QMessageBox::Question, tr("Дата изменения пароля"),
                        tr("Пароль изменён. Оставить прежнюю дату (%1) или поставить "
                           "сегодняшнюю (%2)?")
                            .arg(old_date, today),
-                       QMessageBox::NoButton,
-                       this);
+                       QMessageBox::NoButton, this);
         auto *keep_button = mb.addButton(tr("Оставить прежнюю"), QMessageBox::AcceptRole);
-        auto *today_button
-            = mb.addButton(tr("Поставить сегодняшнюю"), QMessageBox::DestructiveRole);
+        auto *today_button = mb.addButton(tr("Поставить сегодняшнюю"), QMessageBox::DestructiveRole);
         mb.setDefaultButton(today_button);
         today_button->setFocus();
         mb.exec();
@@ -1823,7 +1752,7 @@ void Widget::tableWidget_itemChanged(QTableWidgetItem *item)
 
 bool Widget::save_to_store()
 {
-    const QTableWidget* const table = ui->tableWidget;
+    const QTableWidget *const table = ui->tableWidget;
     // Возвращаем результат выполнения
     return storage_manager->SaveToStorage(table);
 }
@@ -1834,7 +1763,7 @@ void Widget::load_storage()
     // не относится. Заодно стираем возможный фрагмент пароля из поля поиска.
     ui->searchLineEdit->clear();
 
-    QTableWidget* const table = ui->tableWidget;
+    QTableWidget *const table = ui->tableWidget;
     clear_table(table);
     TableLoadingRAII lock;
     const auto loading_status = storage_manager->LoadFromStorage(table);
@@ -1846,128 +1775,128 @@ void Widget::load_storage()
     // в новый формат, а токен хранит старые хэши). Тогда предложим фразу.
     const bool usb_attempt = mUsedUsbToken;
     switch (loading_status) {
-        case Loading_Errors::OK:
-        case Loading_Errors::EMPTY_TABLE:
-            loaded_ok = true;
-            break;
-        case Loading_Errors::TABLE_IS_NOT_EMPTY:
-            // Контракт нарушен: загружать можно только в пустую таблицу.
-            // Раньше этот код попадал в группу "OK" и молча игнорировался.
-            qWarning() << "LoadFromStorage: table is not empty, loading aborted.";
-            critical_message_box(QString::fromUtf8("Ошибка загрузки хранилища."),
-                                 QString::fromUtf8("Внутренняя ошибка: таблица не была очищена "
-                                                   "перед загрузкой. Данные не загружены."));
-            return;
-        case Loading_Errors::NEW_STORAGE:
-            try_load_from_backup = true;
-            break;
-        case Loading_Errors::CANNOT_BE_OPENED:
-        case Loading_Errors::CRC_FAILURE:
-        case Loading_Errors::UNRECOGNIZED:
-            if (!usb_attempt) {
-                warning_message_box(QString::fromUtf8("Ошибка загрузки хранилища."),
-                           QString::fromUtf8("Не удалось загрузить/распознать основное хранилище: \
+    case Loading_Errors::OK:
+    case Loading_Errors::EMPTY_TABLE:
+        loaded_ok = true;
+        break;
+    case Loading_Errors::TABLE_IS_NOT_EMPTY:
+        // Контракт нарушен: загружать можно только в пустую таблицу.
+        // Раньше этот код попадал в группу "OK" и молча игнорировался.
+        qWarning() << "LoadFromStorage: table is not empty, loading aborted.";
+        critical_message_box(QString::fromUtf8("Ошибка загрузки хранилища."),
+                             QString::fromUtf8("Внутренняя ошибка: таблица не была очищена "
+                                               "перед загрузкой. Данные не загружены."));
+        return;
+    case Loading_Errors::NEW_STORAGE:
+        try_load_from_backup = true;
+        break;
+    case Loading_Errors::CANNOT_BE_OPENED:
+    case Loading_Errors::CRC_FAILURE:
+    case Loading_Errors::UNRECOGNIZED:
+        if (!usb_attempt) {
+            warning_message_box(
+                QString::fromUtf8("Ошибка загрузки хранилища."),
+                QString::fromUtf8(
+                    "Не удалось загрузить/распознать основное хранилище: \
                                             данные будут загружены из резервной копии."));
-            }
-            try_load_from_backup = true;
-            was_failure = true;
-            break;
-        case Loading_Errors::EMPTY_ENCRYPTION:
-            critical_message_box(QString::fromUtf8("Ошибка шифрования."),
-                        QString::fromUtf8("Неизвестная ошибка шифрования."));
-            storage_manager->SetName("");
-            return;
-            break;
-        case Loading_Errors::EMPTY_STORAGE:
-            critical_message_box(QString::fromUtf8("Ошибка имени хранилища."),
-                        QString::fromUtf8("Пустое хранилище: не удалось сформировать имя хранилища."));
-            storage_manager->SetName("");
-            return;
-            break;
-        case Loading_Errors::UNKNOWN_FORMAT:
-            critical_message_box(QString::fromUtf8("Ошибка формата."),
-                        QString::fromUtf8("Неизвестная версия формата."));
-            storage_manager->SetName("");
-            return;
-            break;
-        default:
-            critical_message_box(QString::fromUtf8("Ошибка обработки результата загрузки."),
-                        QString::fromUtf8("Неизвестный тип результата загрузки хранилища."));
-            storage_manager->SetName("");
-            return;
-            break;
+        }
+        try_load_from_backup = true;
+        was_failure = true;
+        break;
+    case Loading_Errors::EMPTY_ENCRYPTION:
+        critical_message_box(QString::fromUtf8("Ошибка шифрования."),
+                             QString::fromUtf8("Неизвестная ошибка шифрования."));
+        storage_manager->SetName("");
+        return;
+        break;
+    case Loading_Errors::EMPTY_STORAGE:
+        critical_message_box(QString::fromUtf8("Ошибка имени хранилища."),
+                             QString::fromUtf8("Пустое хранилище: не удалось сформировать имя хранилища."));
+        storage_manager->SetName("");
+        return;
+        break;
+    case Loading_Errors::UNKNOWN_FORMAT:
+        critical_message_box(QString::fromUtf8("Ошибка формата."), QString::fromUtf8("Неизвестная версия формата."));
+        storage_manager->SetName("");
+        return;
+        break;
+    default:
+        critical_message_box(QString::fromUtf8("Ошибка обработки результата загрузки."),
+                             QString::fromUtf8("Неизвестный тип результата загрузки хранилища."));
+        storage_manager->SetName("");
+        return;
+        break;
     }
     if (try_load_from_backup) {
         TableLoadingRAII lock;
         const auto loading_status_backup = storage_manager->LoadFromStorage(table, FileTypes::BACKUP);
         qDebug() << "Backup loading status: " << int(loading_status_backup);
         switch (loading_status_backup) {
-            case Loading_Errors::OK:
-            case Loading_Errors::EMPTY_TABLE:
-                loaded_ok = true;
-                warning_message_box(QString::fromUtf8("Загрузка из резервного хранилища."),
-                       QString::fromUtf8("Данные загружены из резервной копии."));
-                break;
-            case Loading_Errors::TABLE_IS_NOT_EMPTY:
-                qWarning() << "Backup load: table is not empty, loading aborted.";
-                critical_message_box(QString::fromUtf8("Ошибка загрузки резервной копии."),
-                                     QString::fromUtf8("Внутренняя ошибка: таблица не была очищена "
-                                                       "перед загрузкой резервной копии."));
+        case Loading_Errors::OK:
+        case Loading_Errors::EMPTY_TABLE:
+            loaded_ok = true;
+            warning_message_box(QString::fromUtf8("Загрузка из резервного хранилища."),
+                                QString::fromUtf8("Данные загружены из резервной копии."));
+            break;
+        case Loading_Errors::TABLE_IS_NOT_EMPTY:
+            qWarning() << "Backup load: table is not empty, loading aborted.";
+            critical_message_box(QString::fromUtf8("Ошибка загрузки резервной копии."),
+                                 QString::fromUtf8("Внутренняя ошибка: таблица не была очищена "
+                                                   "перед загрузкой резервной копии."));
+            return;
+        case Loading_Errors::NEW_STORAGE:
+            if (!was_failure && !storage_manager->TmpFileIsExist()) {
+                information_message_box(QString::fromUtf8("Успех."), QString::fromUtf8("Создано новое хранилище."));
+            } else if (storage_manager->TmpFileIsExist()) {
+                storage_manager->SetTryToLoadFromTmp();
                 return;
-            case Loading_Errors::NEW_STORAGE:
-                if (!was_failure && !storage_manager->TmpFileIsExist()) {
-                    information_message_box(QString::fromUtf8("Успех."),
-                               QString::fromUtf8("Создано новое хранилище."));
-                } else if (storage_manager->TmpFileIsExist()) {
-                    storage_manager->SetTryToLoadFromTmp();
-                    return;
-                }
-                break;
-            case Loading_Errors::CANNOT_BE_OPENED:
-            case Loading_Errors::CRC_FAILURE:
-            case Loading_Errors::UNRECOGNIZED:
-                storage_manager->SetName("");
-                if (usb_attempt) {
-                    // Токен мог быть создан для старой базы: после
-                    // автоконвертации его legacy-хэши уже не подходят.
-                    g_use_usb_token = false;
-                    warning_message_box(
-                        QString::fromUtf8("USB-ключ не подходит."),
-                        QString::fromUtf8("Не удалось открыть хранилище этим ключом. "
-                                          "Возможно, база была переведена в новый формат. "
-                                          "Введите мастер-фразу, чтобы продолжить, "
-                                          "и при необходимости создайте новый ключ."));
-                    QTimer::singleShot(0, this, [this]() { update_master_phrase(); });
-                } else {
-                    warning_message_box(QString::fromUtf8("Ошибка загрузки хранилища."),
-                               QString::fromUtf8("Ошибка при загрузки файла из резервной копии."));
-                }
-                return;
-                break;
-            case Loading_Errors::EMPTY_ENCRYPTION:
-                critical_message_box(QString::fromUtf8("Ошибка шифрования."),
-                            QString::fromUtf8("Неизвестная ошибка шифрования."));
-                storage_manager->SetName("");
-                return;
-                break;
-            case Loading_Errors::EMPTY_STORAGE:
-                critical_message_box(QString::fromUtf8("Ошибка имени хранилища."),
-                            QString::fromUtf8("Пустое резервное хранилище: не удалось сформировать имя хранилища."));
-                storage_manager->SetName("");
-                return;
-                break;
-            case Loading_Errors::UNKNOWN_FORMAT:
-                critical_message_box(QString::fromUtf8("Ошибка формата."),
-                            QString::fromUtf8("Неизвестная версия формата в резервном хранилище."));
-                storage_manager->SetName("");
-                return;
-                break;
-            default:
-                critical_message_box(QString::fromUtf8("Ошибка обработки результата загрузки."),
-                            QString::fromUtf8("Неизвестный тип результата загрузки резервного хранилища."));
-                storage_manager->SetName("");
-                return;
-                break;
+            }
+            break;
+        case Loading_Errors::CANNOT_BE_OPENED:
+        case Loading_Errors::CRC_FAILURE:
+        case Loading_Errors::UNRECOGNIZED:
+            storage_manager->SetName("");
+            if (usb_attempt) {
+                // Токен мог быть создан для старой базы: после
+                // автоконвертации его legacy-хэши уже не подходят.
+                g_use_usb_token = false;
+                warning_message_box(QString::fromUtf8("USB-ключ не подходит."),
+                                    QString::fromUtf8("Не удалось открыть хранилище этим ключом. "
+                                                      "Возможно, база была переведена в новый формат. "
+                                                      "Введите мастер-фразу, чтобы продолжить, "
+                                                      "и при необходимости создайте новый ключ."));
+                QTimer::singleShot(0, this, [this]() { update_master_phrase(); });
+            } else {
+                warning_message_box(QString::fromUtf8("Ошибка загрузки хранилища."),
+                                    QString::fromUtf8("Ошибка при загрузки файла из резервной копии."));
+            }
+            return;
+            break;
+        case Loading_Errors::EMPTY_ENCRYPTION:
+            critical_message_box(QString::fromUtf8("Ошибка шифрования."),
+                                 QString::fromUtf8("Неизвестная ошибка шифрования."));
+            storage_manager->SetName("");
+            return;
+            break;
+        case Loading_Errors::EMPTY_STORAGE:
+            critical_message_box(
+                QString::fromUtf8("Ошибка имени хранилища."),
+                QString::fromUtf8("Пустое резервное хранилище: не удалось сформировать имя хранилища."));
+            storage_manager->SetName("");
+            return;
+            break;
+        case Loading_Errors::UNKNOWN_FORMAT:
+            critical_message_box(QString::fromUtf8("Ошибка формата."),
+                                 QString::fromUtf8("Неизвестная версия формата в резервном хранилище."));
+            storage_manager->SetName("");
+            return;
+            break;
+        default:
+            critical_message_box(QString::fromUtf8("Ошибка обработки результата загрузки."),
+                                 QString::fromUtf8("Неизвестный тип результата загрузки резервного хранилища."));
+            storage_manager->SetName("");
+            return;
+            break;
         }
     }
 
@@ -1996,8 +1925,7 @@ void Widget::convert_legacy_storage()
         return;
 
     // Готовим генераторы так же, как при обычном открытии базы v4.
-    const auto make_gen = [](const lfsr_hash::u128 &hash)
-    {
+    const auto make_gen = [](const lfsr_hash::u128 &hash) {
         lfsr_rng::STATE state = utils::fill_state_by_hash(hash);
         auto future = password::worker->seed(state);
         utils::clear_lfsr_rng_state(state);
@@ -2010,9 +1938,8 @@ void Widget::convert_legacy_storage()
     auto enc_inner = make_gen(mConversionInner);
     auto dec_inner = make_gen(mConversionInner);
 
-    const QTableWidget* const table = ui->tableWidget;
-    const bool converted
-        = storage_manager->ConvertToCurrentFormat(table, enc, dec, enc_inner, dec_inner);
+    const QTableWidget *const table = ui->tableWidget;
+    const bool converted = storage_manager->ConvertToCurrentFormat(table, enc, dec, enc_inner, dec_inner);
 
     // Хэши исправленного формата больше не нужны — выжигаем их.
     utils::clear_lfsr_hash(mConversionEnc);
@@ -2042,8 +1969,7 @@ void Widget::migrate_storage_name()
         return;
 
     // Не занимаем имя, под которым уже лежит другая база.
-    if (storage_manager->FileIsExist(mFixedStorageName)
-        || storage_manager->BackupFileIsExist(mFixedStorageName)) {
+    if (storage_manager->FileIsExist(mFixedStorageName) || storage_manager->BackupFileIsExist(mFixedStorageName)) {
         qWarning() << "Rename skipped: fixed storage name is already in use";
         return;
     }
@@ -2058,11 +1984,9 @@ void Widget::migrate_storage_name()
 
 void Widget::btn_recover_from_backup_clicked()
 {
-    if (!question_message_box(
-            tr("Восстановление текущей таблицы."),
-            tr("Вы действительно хотите восстановить таблицу из текущего хранилища?"
-                "После успешного ввода пин-кода текущая таблица будет перезаписана.")))
-    {
+    if (!question_message_box(tr("Восстановление текущей таблицы."),
+                              tr("Вы действительно хотите восстановить таблицу из текущего хранилища?"
+                                 "После успешного ввода пин-кода текущая таблица будет перезаписана."))) {
         return;
     }
     MyDialog<constants::pin_code_len> dialog;
@@ -2075,13 +1999,12 @@ void Widget::btn_recover_from_backup_clicked()
     PinCode pin{dialog.get_secure_pin()};
     dialog.clear_pin();
     if (!utils_global::check_pin(pin)) {
-        warning_message_box(QString::fromUtf8(""),
-                            QString::fromUtf8("Введен неверный пин-код. Изменений не будет."));
+        warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Введен неверный пин-код. Изменений не будет."));
         pin.clear();
         return;
     }
 
-    const QTableWidget* const ro_table = ui->tableWidget;
+    const QTableWidget *const ro_table = ui->tableWidget;
     const bool save_to_temporary_file = true;
     storage_manager->SaveToStorage(ro_table, save_to_temporary_file);
 
@@ -2090,8 +2013,8 @@ void Widget::btn_recover_from_backup_clicked()
     if (storage_manager->IsTryToLoadFromTmp()) {
         // Аварийная отмена восстановления.
         warning_message_box(QString::fromUtf8("Ошибка хранилища."),
-                             QString::fromUtf8("Таблица будет возвращена к исходному состоянию."));
-        QTableWidget* const table = ui->tableWidget;
+                            QString::fromUtf8("Таблица будет возвращена к исходному состоянию."));
+        QTableWidget *const table = ui->tableWidget;
         clear_table(table);
         TableLoadingRAII lock;
         const auto loading_status_revert = storage_manager->LoadFromStorage(table, FileTypes::TEMPORARY);
@@ -2099,7 +2022,7 @@ void Widget::btn_recover_from_backup_clicked()
         if (loading_status_revert != Loading_Errors::OK) {
             critical_message_box(QString::fromUtf8("Ошибка хранилища."),
                                  QString::fromUtf8("Невосстановимая ошибка. Восстановите файл хранилища из Вашей копии"
-                                                    "и перезапустите программу."));
+                                                   "и перезапустите программу."));
             storage_manager->SetName("");
         } else {
             this->is_modified = false;
@@ -2110,11 +2033,11 @@ void Widget::btn_recover_from_backup_clicked()
     emit table_changed();
 }
 
-void Widget::btn_new_storage_with_transfer_clicked() {
+void Widget::btn_new_storage_with_transfer_clicked()
+{
     if (!question_message_box(
             tr("Создание нового хранилища с переносом данных."),
-            tr("Вы действительно хотите создать новое хранилище и скопировать туда текущую таблицу?")))
-    {
+            tr("Вы действительно хотите создать новое хранилище и скопировать туда текущую таблицу?"))) {
         return;
     }
 
@@ -2123,17 +2046,14 @@ void Widget::btn_new_storage_with_transfer_clicked() {
     if (result == QDialog::Accepted) {
         ;
     } else {
-        warning_message_box(QString::fromUtf8(""),
-                            QString::fromUtf8("Ввод пин-кода был отменен. Изменений не будет."));
+        warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Ввод пин-кода был отменен. Изменений не будет."));
         return;
     }
     PinCode pin{dialog.get_secure_pin()};
     dialog.clear_pin();
     if (pin.length() != constants::pin_code_len) {
-        QMessageBox mb(QMessageBox::Critical,
-                       QString::fromUtf8("Ошибка PIN-кода"),
-                       QString::fromUtf8("PIN-код должен быть числом из %1 цифр")
-                           .arg(constants::pin_code_len));
+        QMessageBox mb(QMessageBox::Critical, QString::fromUtf8("Ошибка PIN-кода"),
+                       QString::fromUtf8("PIN-код должен быть числом из %1 цифр").arg(constants::pin_code_len));
         mb.exec();
         return;
     }
@@ -2144,9 +2064,9 @@ void Widget::btn_new_storage_with_transfer_clicked() {
     pin.clear();
 
     warning_message_box(QString::fromUtf8(""),
-                            QString::fromUtf8("После ввода новой мастер-фразы будет активировано новое хранилище."
-                                            "Однако, старое при этом будет доступно. Вы можете его удалить вручную."
-                                            "Если фраза введена не будет, то изменений не произойдет."));
+                        QString::fromUtf8("После ввода новой мастер-фразы будет активировано новое хранилище."
+                                          "Однако, старое при этом будет доступно. Вы можете его удалить вручную."
+                                          "Если фраза введена не будет, то изменений не произойдет."));
 
     update_master_phrase();
 }
@@ -2159,7 +2079,7 @@ void Widget::btn_create_usb_key_clicked()
         ;
     } else {
         return;
-    }    
+    }
     PinCode pin{dialog.get_secure_pin()};
     dialog.clear_pin();
     if (!utils_global::check_pin(pin)) {
@@ -2174,8 +2094,7 @@ void Widget::btn_create_usb_key_clicked()
     constexpr int max_name_len = constants::key_name_max_len;
     QInputDialog name_dialog(this);
     name_dialog.setWindowTitle(tr("Ввод названия"));
-    name_dialog.setLabelText(
-        tr("Введите имя ключа (не более %1 символов):").arg(max_name_len));
+    name_dialog.setLabelText(tr("Введите имя ключа (не более %1 символов):").arg(max_name_len));
     name_dialog.setInputMode(QInputDialog::TextInput);
     name_dialog.setTextValue(QString::fromUtf8("Дефолтный ключ"));
     // Ограничиваем длину на уровне поля: лишние символы не вводятся вовсе,
@@ -2188,33 +2107,28 @@ void Widget::btn_create_usb_key_clicked()
     QString key_name = name_dialog.textValue();
 
     if (key_name.length() > max_name_len) {
-        critical_message_box(
-            QString::fromUtf8("Ошибка имени ключа"),
-            tr("Имя ключа длиннее %1 символов. Сократите его.").arg(max_name_len));
+        critical_message_box(QString::fromUtf8("Ошибка имени ключа"),
+                             tr("Имя ключа длиннее %1 символов. Сократите его.").arg(max_name_len));
         return;
     }
 
     if (key_name.isEmpty()) {
-        critical_message_box(
-            QString::fromUtf8("Ошибка имени ключа"),
-            QString::fromUtf8("Не задано имя ключа."));
+        critical_message_box(QString::fromUtf8("Ошибка имени ключа"), QString::fromUtf8("Не задано имя ключа."));
         return;
     }
 
     warning_message_box(
         QString::fromUtf8(""),
-        QString::fromUtf8(
-            "Подготовьте usb-носитель. После подтверждения мастер-фразы будет предложено"
-            "окно выбора usb-носителя. Если фраза введена не будет, то ничего не произойдет."));
+        QString::fromUtf8("Подготовьте usb-носитель. После подтверждения мастер-фразы будет предложено"
+                          "окно выбора usb-носителя. Если фраза введена не будет, то ничего не произойдет."));
 
     // Раньше здесь подменялся обработчик сигнала закрытия окна мастер-фразы.
     // Теперь диалог модальный и возвращает результат напрямую — порядок
     // действий виден в одном месте, без goto и восстановления сигналов.
     QByteArray textBytes = ask_master_phrase();
     if (textBytes.isEmpty()) {
-        warning_message_box(
-            QString::fromUtf8(""),
-            QString::fromUtf8("Ввод мастер-фразы был отменён. Изменений не будет."));
+        warning_message_box(QString::fromUtf8(""),
+                            QString::fromUtf8("Ввод мастер-фразы был отменён. Изменений не будет."));
         return;
     }
 
@@ -2234,12 +2148,10 @@ void Widget::btn_create_usb_key_clicked()
     if (utils_global::generate_storage_name(hash_storage_v4, HashMode::V4) == active_name) {
         hash_storage = hash_storage_v4;
         name_found = true;
-    } else if (utils_global::generate_storage_name(hash_storage_fixed, HashMode::V3Fixed)
-               == active_name) {
+    } else if (utils_global::generate_storage_name(hash_storage_fixed, HashMode::V3Fixed) == active_name) {
         hash_storage = hash_storage_fixed;
         name_found = true;
-    } else if (utils_global::generate_storage_name(hash_storage_legacy, HashMode::V3Legacy)
-               == active_name) {
+    } else if (utils_global::generate_storage_name(hash_storage_legacy, HashMode::V3Legacy) == active_name) {
         hash_storage = hash_storage_legacy;
         name_found = true;
     }
@@ -2252,8 +2164,7 @@ void Widget::btn_create_usb_key_clicked()
         // Ключ создаётся только для активного хранилища: иначе на носитель
         // попали бы хэши от другой (опечатанной) мастер-фразы.
         utils::erase_bytes(textBytes);
-        critical_message_box(QString::fromUtf8("Ошибка ввода"),
-                             QString::fromUtf8("Неверная мастер-фраза"));
+        critical_message_box(QString::fromUtf8("Ошибка ввода"), QString::fromUtf8("Неверная мастер-фраза"));
         return;
     }
 
@@ -2287,8 +2198,7 @@ void Widget::btn_create_usb_key_clicked()
 
     {
         QByteArray stack_pin_bytes = utils_global::get_global_pin_decrypted();
-        std::string_view pin_view(stack_pin_bytes.constData(),
-                                  static_cast<size_t>(stack_pin_bytes.size()));
+        std::string_view pin_view(stack_pin_bytes.constData(), static_cast<size_t>(stack_pin_bytes.size()));
 
         UsbStorages usb_storages{pin_view, file_name, data};
         utils::erase_bytes(stack_pin_bytes);
@@ -2302,10 +2212,7 @@ void Widget::btn_create_usb_key_clicked()
         usb_storages.setFocus();
 
         QEventLoop loop;
-        QObject::connect(&usb_storages,
-                         &UsbStorages::sig_finished,
-                         &loop,
-                         &QEventLoop::quit);
+        QObject::connect(&usb_storages, &UsbStorages::sig_finished, &loop, &QEventLoop::quit);
         loop.exec();
     }
 
@@ -2314,12 +2221,10 @@ void Widget::btn_create_usb_key_clicked()
 
 void Widget::btn_clear_table_clicked()
 {
-    if (!question_message_box(
-            tr("Очистка текущей таблицы."),
-            tr("Вы действительно хотите очистить текущую таблицу? После успешного"
-                    "ввода пин-кода текущая таблица будет очищена. В случае необходимости"
-                     "ее можно восстановить из текущего хранилища, не закрывая приложения.")))
-    {
+    if (!question_message_box(tr("Очистка текущей таблицы."),
+                              tr("Вы действительно хотите очистить текущую таблицу? После успешного"
+                                 "ввода пин-кода текущая таблица будет очищена. В случае необходимости"
+                                 "ее можно восстановить из текущего хранилища, не закрывая приложения."))) {
         return;
     }
     MyDialog<constants::pin_code_len> dialog;
@@ -2332,8 +2237,7 @@ void Widget::btn_clear_table_clicked()
     PinCode pin{dialog.get_secure_pin()};
     dialog.clear_pin();
     if (!utils_global::check_pin(pin)) {
-        warning_message_box(QString::fromUtf8(""),
-                            QString::fromUtf8("Введен неверный пин-код. Изменений не будет."));
+        warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Введен неверный пин-код. Изменений не будет."));
         pin.clear();
         return;
     }
@@ -2365,11 +2269,9 @@ void Widget::apply_filter()
     // Показываем, сколько записей осталось после фильтра.
     const int total = table->rowCount();
     if (filtering) {
-        ui->lbl_number_of_rows->setText(
-            QString::fromUtf8("Количество записей: %1 из %2").arg(matched).arg(total));
+        ui->lbl_number_of_rows->setText(QString::fromUtf8("Количество записей: %1 из %2").arg(matched).arg(total));
     } else {
-        ui->lbl_number_of_rows->setText(
-            QString::fromUtf8("Количество записей: %1").arg(total));
+        ui->lbl_number_of_rows->setText(QString::fromUtf8("Количество записей: %1").arg(total));
     }
 }
 
@@ -2382,9 +2284,9 @@ void Widget::update_number_of_rows()
 
 void Widget::highlight_items()
 {
-    const auto& current_date = QDate::currentDate();
-    QTableWidget* const table = ui->tableWidget;
-    for( int row = 0; row < table->rowCount(); ++row )
+    const auto &current_date = QDate::currentDate();
+    QTableWidget *const table = ui->tableWidget;
+    for (int row = 0; row < table->rowCount(); ++row)
         highlight_pswd(table, row, current_date);
 }
 

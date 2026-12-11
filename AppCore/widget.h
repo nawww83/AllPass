@@ -44,7 +44,7 @@ public:
 
     bool eventFilter(QObject *object, QEvent *event) override;
 
-    void closeEvent(QCloseEvent* event) override;
+    void closeEvent(QCloseEvent *event) override;
 
 private slots:
     void on_btn_generate_clicked();
@@ -117,7 +117,6 @@ signals:
     void table_changed();
 
 protected:
-
 private:
     Ui::Widget *ui;
     QFutureWatcher<std::shared_ptr<lfsr_rng::Generators>> watcher_seed_pass_gen;
@@ -180,8 +179,7 @@ class PhraseLineEdit : public QLineEdit
 {
     Q_OBJECT
 public:
-    explicit PhraseLineEdit(QWidget *parent = nullptr)
-        : QLineEdit(parent)
+    explicit PhraseLineEdit(QWidget *parent = nullptr) : QLineEdit(parent)
     {
         setContextMenuPolicy(Qt::NoContextMenu);
         setDragEnabled(false);
@@ -250,27 +248,23 @@ class MasterPhraseDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit MasterPhraseDialog(bool repeat_only, QWidget *parent = nullptr)
-        : QDialog(parent)
+    explicit MasterPhraseDialog(bool repeat_only, QWidget *parent = nullptr) : QDialog(parent)
     {
-        setWindowTitle(repeat_only ? tr("Подтверждение мастер-фразы")
-                                   : tr("Ввод мастер-фразы"));
+        setWindowTitle(repeat_only ? tr("Подтверждение мастер-фразы") : tr("Ввод мастер-фразы"));
         setModal(true);
 
         auto *layout = new QVBoxLayout(this);
 
-        auto *hint = new QLabel(
-            repeat_only
-                ? tr("Хранилище с такой фразой не найдено — будет создано новое.\n"
-                     "Повторите мастер-фразу, чтобы исключить опечатку.")
-                : tr("Мастер-фраза нигде не хранится: восстановить забытую фразу невозможно."),
-            this);
+        auto *hint =
+            new QLabel(repeat_only ? tr("Хранилище с такой фразой не найдено — будет создано новое.\n"
+                                        "Повторите мастер-фразу, чтобы исключить опечатку.")
+                                   : tr("Мастер-фраза нигде не хранится: восстановить забытую фразу невозможно."),
+                       this);
         hint->setWordWrap(true);
         layout->addWidget(hint);
 
         m_edit = new PhraseLineEdit(this);
-        m_edit->setPlaceholderText(repeat_only ? tr("Повторите мастер-фразу")
-                                               : tr("Мастер-фраза"));
+        m_edit->setPlaceholderText(repeat_only ? tr("Повторите мастер-фразу") : tr("Мастер-фраза"));
         layout->addWidget(m_edit);
 
         m_hide = new QCheckBox(tr("Скрыть фразу"), this);
@@ -325,8 +319,7 @@ private slots:
     void on_accept()
     {
         if (m_edit->text().isEmpty()) {
-            QMessageBox::warning(this, tr("Мастер-фраза"),
-                                 tr("Мастер-фраза не может быть пустой."));
+            QMessageBox::warning(this, tr("Мастер-фраза"), tr("Мастер-фраза не может быть пустой."));
             m_edit->setFocus();
             return;
         }
@@ -350,12 +343,10 @@ private:
     QString m_detected_layout;
 };
 
-template<int pin_len>
-class MyDialog : public QDialog
+template <int pin_len> class MyDialog : public QDialog
 {
 public:
-    MyDialog(const QString &title = QString::fromUtf8("Введите PIN-код"), QWidget *parent = nullptr)
-        : QDialog(parent)
+    MyDialog(const QString &title = QString::fromUtf8("Введите PIN-код"), QWidget *parent = nullptr) : QDialog(parent)
     {
         static_assert(pin_len > 0, "PIN length must be greater than 0");
 
@@ -424,19 +415,18 @@ public:
 
         buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 
-        buttonBox->setStyleSheet(
-            "QPushButton {"
-            "    padding: 6px 16px;"
-            "    border-radius: 6px;"
-            "    font-size: 14px;"
-            "    font-weight: 500;"
-            "}"
-            "QPushButton[text='OK'] { background-color: #7F56D9; color: white; border: none; }"
-            "QPushButton[text='OK']:hover { background-color: #6941C6; }"
-            "QPushButton[text='OK']:disabled { background-color: #E4E7EC; color: #98A2B3; }"
-            "QPushButton[text='Cancel'] { background-color: white; color: #344054; border: 1px "
-            "solid #D0D5DD; }"
-            "QPushButton[text='Cancel']:hover { background-color: #F9FAFB; }");
+        buttonBox->setStyleSheet("QPushButton {"
+                                 "    padding: 6px 16px;"
+                                 "    border-radius: 6px;"
+                                 "    font-size: 14px;"
+                                 "    font-weight: 500;"
+                                 "}"
+                                 "QPushButton[text='OK'] { background-color: #7F56D9; color: white; border: none; }"
+                                 "QPushButton[text='OK']:hover { background-color: #6941C6; }"
+                                 "QPushButton[text='OK']:disabled { background-color: #E4E7EC; color: #98A2B3; }"
+                                 "QPushButton[text='Cancel'] { background-color: white; color: #344054; border: 1px "
+                                 "solid #D0D5DD; }"
+                                 "QPushButton[text='Cancel']:hover { background-color: #F9FAFB; }");
 
         connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
         connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);

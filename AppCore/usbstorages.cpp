@@ -11,14 +11,14 @@
 #include <qevent.h>
 
 #if defined(Q_OS_WIN)
-#include <windows.h>
-#include <comdef.h>
-#include <WbemIdl.h>
-#pragma comment(lib, "wbemuuid.lib")
-#pragma comment(lib, "ole32.lib")
-#pragma comment(lib, "oleaut32.lib")
+    #include <windows.h>
+    #include <comdef.h>
+    #include <WbemIdl.h>
+    #pragma comment(lib, "wbemuuid.lib")
+    #pragma comment(lib, "ole32.lib")
+    #pragma comment(lib, "oleaut32.lib")
 #elif defined(Q_OS_LINUX)
-#include <QProcess>
+    #include <QProcess>
 #endif
 
 #include <QVector>
@@ -26,25 +26,19 @@
 #include <QPasswordDigestor>
 
 // Метод генерации 256-битного мастер-ключа на основе пин-кода и железа USB
-static QByteArray makePinTokenMasterKey(const QString &vid,
-                                        const QString &pid,
-                                        const QString &serial,
+static QByteArray makePinTokenMasterKey(const QString &vid, const QString &pid, const QString &serial,
                                         const QByteArray &pinCode)
 {
     // Формируем соль из железа флешки
-    QString saltStr = QString("%1|%2|%3")
-                          .arg(vid.trimmed().toUpper(), pid.trimmed().toUpper(), serial.trimmed());
+    QString saltStr = QString("%1|%2|%3").arg(vid.trimmed().toUpper(), pid.trimmed().toUpper(), serial.trimmed());
 
     QByteArray salt = saltStr.toUtf8();
 
     // Функция вернет 32-байтный (256 бит) массив
-    QByteArray derivedKey
-        = QPasswordDigestor::deriveKeyPbkdf2(QCryptographicHash::Sha256,
-                                             pinCode,
-                                             salt,
-                                             500000, // Количество раундов замедления
-                                             32      // Размер итогового ключа в байтах (256 бит)
-        );
+    QByteArray derivedKey = QPasswordDigestor::deriveKeyPbkdf2(QCryptographicHash::Sha256, pinCode, salt,
+                                                               500000, // Количество раундов замедления
+                                                               32 // Размер итогового ключа в байтах (256 бит)
+    );
 
     return derivedKey;
 }
@@ -98,7 +92,9 @@ UsbDeviceDetails getUsbDetails(const QStorageInfo &storage)
     }
 
     QProcess udevadm;
-    udevadm.start("udevadm", QStringList() << "info" << "--query=property" << "--name=" + devName);
+    udevadm.start("udevadm", QStringList() << "info"
+                                           << "--query=property"
+                                           << "--name=" + devName);
 
     if (udevadm.waitForFinished()) {
         QString output = QString::fromUtf8(udevadm.readAllStandardOutput());
@@ -175,7 +171,7 @@ UsbDeviceDetails getUsbDetails(const QStorageInfo &storage)
 #endif
 
 #if defined(Q_OS_WIN)
-void UsbStorages::fill_usb_info(const QString& root_path)
+void UsbStorages::fill_usb_info(const QString &root_path)
 {
     m_hardwareSerial.clear();
     m_vid.clear();
@@ -191,8 +187,8 @@ void UsbStorages::fill_usb_info(const QString& root_path)
     if (coInitialized) {
         // Инициализируем безопасность. Если Qt уже сделал это — функция вернет ошибку,
         // но для локального WMI-опроса это не помешает, поэтому результат hr_sec мы не блокируем.
-        CoInitializeSecurity(nullptr, -1, nullptr, nullptr, RPC_C_AUTHN_LEVEL_DEFAULT,
-                             RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE, nullptr);
+        CoInitializeSecurity(nullptr, -1, nullptr, nullptr, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE,
+                             nullptr, EOAC_NONE, nullptr);
 
         IWbemLocator *pLoc = nullptr;
         hr = CoCreateInstance(CLSID_WbemLocator, 0, CLSCTX_INPROC_SERVER, IID_IWbemLocator, (LPVOID *)&pLoc);
@@ -204,16 +200,16 @@ void UsbStorages::fill_usb_info(const QString& root_path)
             hr = pLoc->ConnectServer(bstrNetworkPath, nullptr, nullptr, nullptr, 0, nullptr, nullptr, &pSvc);
 
             if (SUCCEEDED(hr)) {
-                hr = CoSetProxyBlanket(pSvc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
-                                       RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE);
+                hr = CoSetProxyBlanket(pSvc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL,
+                                       RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE);
 
                 if (SUCCEEDED(hr)) {
-                    IEnumWbemClassObject* pEnumerator = nullptr;
+                    IEnumWbemClassObject *pEnumerator = nullptr;
                     BSTR bstrWQL = SysAllocString(L"WQL");
                     BSTR bstrQuery = SysAllocString(L"SELECT SerialNumber, PNPDeviceID, DeviceID FROM Win32_DiskDrive");
 
-                    hr = pSvc->ExecQuery(bstrWQL, bstrQuery,
-                                         WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, nullptr, &pEnumerator);
+                    hr = pSvc->ExecQuery(bstrWQL, bstrQuery, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+                                         nullptr, &pEnumerator);
 
                     if (SUCCEEDED(hr)) {
                         IWbemClassObject *pclsObj = nullptr;
@@ -227,17 +223,16 @@ void UsbStorages::fill_usb_info(const QString& root_path)
 
                             // Получаем PHYSICALDRIVE номер для нашей буквы через WinAPI
                             QString volumePath = QString("\\\\.\\%1").arg(driveLetter);
-                            HANDLE hVolume = CreateFileW(reinterpret_cast<LPCWSTR>(volumePath.utf16()),
-                                                         0, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                                         nullptr, OPEN_EXISTING, 0, nullptr);
+                            HANDLE hVolume =
+                                CreateFileW(reinterpret_cast<LPCWSTR>(volumePath.utf16()), 0,
+                                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
 
                             bool isTargetDrive = false;
                             if (hVolume != INVALID_HANDLE_VALUE) {
                                 STORAGE_DEVICE_NUMBER deviceNumber;
                                 DWORD bytesReturned = 0;
-                                if (DeviceIoControl(hVolume, IOCTL_STORAGE_GET_DEVICE_NUMBER,
-                                                    nullptr, 0, &deviceNumber, sizeof(deviceNumber),
-                                                    &bytesReturned, nullptr)) {
+                                if (DeviceIoControl(hVolume, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &deviceNumber,
+                                                    sizeof(deviceNumber), &bytesReturned, nullptr)) {
                                     QString targetExt = QString("PHYSICALDRIVE%1").arg(deviceNumber.DeviceNumber);
                                     if (wmiDeviceId.contains(targetExt, Qt::CaseInsensitive)) {
                                         isTargetDrive = true;
@@ -250,7 +245,8 @@ void UsbStorages::fill_usb_info(const QString& root_path)
                                 VARIANT vtProp;
 
                                 // Читаем серийный номер железа
-                                if (SUCCEEDED(pclsObj->Get(L"SerialNumber", 0, &vtProp, 0, 0)) && vtProp.vt == VT_BSTR) {
+                                if (SUCCEEDED(pclsObj->Get(L"SerialNumber", 0, &vtProp, 0, 0))
+                                    && vtProp.vt == VT_BSTR) {
                                     m_hardwareSerial = QString::fromWCharArray(vtProp.bstrVal).trimmed();
                                 }
                                 VariantClear(&vtProp);
@@ -262,9 +258,11 @@ void UsbStorages::fill_usb_info(const QString& root_path)
                                     // Вариант 1: Строка содержит стандартный формат USB (например, USB\VID_0781&PID_5581)
                                     if (pnpId.contains("VID_")) {
                                         int vidIdx = pnpId.indexOf("VID_");
-                                        if (vidIdx != -1) m_vid = pnpId.mid(vidIdx + 4, 4);
+                                        if (vidIdx != -1)
+                                            m_vid = pnpId.mid(vidIdx + 4, 4);
                                         int pidIdx = pnpId.indexOf("PID_");
-                                        if (pidIdx != -1) m_pid = pnpId.mid(pidIdx + 4, 4);
+                                        if (pidIdx != -1)
+                                            m_pid = pnpId.mid(pidIdx + 4, 4);
                                     }
                                     // Вариант 2: Строка от накопителя USBSTOR (например, USBSTOR\DISK&VEN_SANDISK&PROD_CRUZER&REV_1.0\...)
                                     else if (pnpId.contains("VEN_") || pnpId.contains("PROD_")) {
@@ -277,8 +275,9 @@ void UsbStorages::fill_usb_info(const QString& root_path)
                                             // Вырезаем чистое имя производителя (оно ограничено знаком &)
                                             QString vendorName = pnpId.mid(venIdx + 4, prodIdx - (venIdx + 5));
                                             // Вырезаем чистое имя модели продукта
-                                            QString productName = (revIdx != -1) ? pnpId.mid(prodIdx + 5, revIdx - (prodIdx + 5))
-                                                                                 : pnpId.mid(prodIdx + 5).split('\\').first();
+                                            QString productName = (revIdx != -1)
+                                                                      ? pnpId.mid(prodIdx + 5, revIdx - (prodIdx + 5))
+                                                                      : pnpId.mid(prodIdx + 5).split('\\').first();
 
                                             // Поскольку USBSTOR заменяет шестнадцатеричные VID/PID на текстовые имена бренда,
                                             // выведем их в интерфейс вместо сырых HEX-чисел, чтобы пользователю было понятнее
@@ -359,7 +358,7 @@ static QVector<QByteArray> read_tokens(const QString &root_path)
 }
 
 #if defined(Q_OS_WIN)
-#include <dbt.h> // Необходим для макросов работы с устройствами
+    #include <dbt.h> // Необходим для макросов работы с устройствами
 
 // Список только съёмных томов. В отличие от QStorageInfo::mountedVolumes(),
 // не перечисляет остальные тома: GetLogicalDrives + GetDriveTypeW не
@@ -389,19 +388,13 @@ static QVector<QStorageInfo> removable_volumes()
 }
 #endif
 
-UsbStorages::UsbStorages(std::string_view pin, QWidget *parent)
-    : QMainWindow(parent)
+UsbStorages::UsbStorages(std::string_view pin, QWidget *parent) : QMainWindow(parent)
 {
     m_pinBuffer = QByteArray(pin.data(), static_cast<int>(pin.length()));
 }
 
-UsbStorages::UsbStorages(std::string_view pin,
-                         const QString &token_name,
-                         const QByteArray &data,
-                         QWidget *parent)
-    : m_tokenName{token_name}
-    , m_data{data}
-    , QMainWindow(parent)
+UsbStorages::UsbStorages(std::string_view pin, const QString &token_name, const QByteArray &data, QWidget *parent)
+    : m_tokenName{token_name}, m_data{data}, QMainWindow(parent)
 {
     m_pinBuffer = QByteArray(pin.data(), static_cast<int>(pin.length()));
 
@@ -419,17 +412,15 @@ UsbStorages::UsbStorages(std::string_view pin,
 
     m_serialLabel = new QTextBrowser(this);
     m_serialLabel->setOpenLinks(false); // Отключаем переход по ссылкам, если они будут
-    m_serialLabel->setReadOnly(true);    // Разрешаем выделение и копирование, но запрещаем ввод текста
+    m_serialLabel->setReadOnly(true); // Разрешаем выделение и копирование, но запрещаем ввод текста
     m_serialLabel->setUndoRedoEnabled(false);
-    m_serialLabel->setStyleSheet(
-        "font-family: 'Courier New', monospace;"
-        "font-size: 13px;"
-        "color: #2c3e50;"
-        "background-color: #f8f9fa;"
-        "border: 1px solid #e2e8f0;"
-        "padding: 10px;"
-        "border-radius: 4px;"
-        );
+    m_serialLabel->setStyleSheet("font-family: 'Courier New', monospace;"
+                                 "font-size: 13px;"
+                                 "color: #2c3e50;"
+                                 "background-color: #f8f9fa;"
+                                 "border: 1px solid #e2e8f0;"
+                                 "padding: 10px;"
+                                 "border-radius: 4px;");
     mainLayout->addWidget(m_serialLabel);
 
     m_save_keyButton = new QPushButton("Сохранить ключ", this);
@@ -487,8 +478,7 @@ QVector<QByteArray> UsbStorages::tryToReadKey()
 
         bool isRemovable = false;
 #if defined(Q_OS_WIN)
-        if (GetDriveTypeW(reinterpret_cast<LPCWSTR>(storage.rootPath().utf16()))
-            == DRIVE_REMOVABLE) {
+        if (GetDriveTypeW(reinterpret_cast<LPCWSTR>(storage.rootPath().utf16())) == DRIVE_REMOVABLE) {
             isRemovable = true;
         }
 #elif defined(Q_OS_LINUX)
@@ -507,10 +497,7 @@ QVector<QByteArray> UsbStorages::tryToReadKey()
             fill_usb_info(m_rootPath);
 #endif
             QVector<QByteArray> usb_keys = read_tokens(m_rootPath);
-            QByteArray strongMasterKey = makePinTokenMasterKey(m_vid,
-                                                               m_pid,
-                                                               m_hardwareSerial,
-                                                               m_pinBuffer);
+            QByteArray strongMasterKey = makePinTokenMasterKey(m_vid, m_pid, m_hardwareSerial, m_pinBuffer);
 
             for (const QByteArray &usb_key_bytes : std::as_const(usb_keys)) {
                 // 1. Явно создаем Unicode-строку для совместимости с сигнатурой decrypt
@@ -531,7 +518,7 @@ QVector<QByteArray> UsbStorages::tryToReadKey()
                 }
 
                 constexpr size_t hashes_total_size = 3 * sizeof(lfsr_hash::u128); // 48 байт
-                constexpr size_t crc_size = 32; // 32 байта (SHA-256)
+                constexpr size_t crc_size = 32;                                   // 32 байта (SHA-256)
                 const int variable_data_size = data.size() - hashes_total_size - crc_size;
 
                 if (variable_data_size <= 0) {
@@ -543,17 +530,12 @@ QVector<QByteArray> UsbStorages::tryToReadKey()
                 data.detach();
 
                 // Проверяем SHA-256 напрямую по памяти оригинального буфера без выделения промежуточных массивов
-                QByteArray calculated_crc
-                    = QCryptographicHash::hash(QByteArray::fromRawData(data.constData(),
-                                                                       hashes_total_size
-                                                                           + variable_data_size),
-                                               QCryptographicHash::Sha256);
+                QByteArray calculated_crc = QCryptographicHash::hash(
+                    QByteArray::fromRawData(data.constData(), hashes_total_size + variable_data_size),
+                    QCryptographicHash::Sha256);
 
                 // Constant-Time сверка контрольной суммы (SHA-256)
-                if (std::memcmp(data.constData() + data.size() - crc_size,
-                                calculated_crc.constData(),
-                                crc_size)
-                    != 0) {
+                if (std::memcmp(data.constData() + data.size() - crc_size, calculated_crc.constData(), crc_size) != 0) {
                     utils::erase_bytes(calculated_crc);
                     utils::erase_bytes(data);
                     continue;
@@ -623,9 +605,7 @@ void UsbStorages::saveKey()
 
         QMessageBox::information(this, tr("Успех"), tr("Крипто-токен записан."));
     } else {
-        QMessageBox::warning(this,
-                             tr("Ошибка файла"),
-                             tr("Крипто-токен не может быть записан на носитель."));
+        QMessageBox::warning(this, tr("Ошибка файла"), tr("Крипто-токен не может быть записан на носитель."));
     }
 
     // 3. Гарантированно выжигаем ASCII-копию токена в куче системными нулями
@@ -653,8 +633,7 @@ void UsbStorages::refreshDrives()
         bool isRemovable = false;
 
 #if defined(Q_OS_WIN)
-        if (GetDriveTypeW(reinterpret_cast<LPCWSTR>(storage.rootPath().utf16()))
-            == DRIVE_REMOVABLE) {
+        if (GetDriveTypeW(reinterpret_cast<LPCWSTR>(storage.rootPath().utf16())) == DRIVE_REMOVABLE) {
             isRemovable = true;
         }
 #elif defined(Q_OS_LINUX)
@@ -732,32 +711,30 @@ void UsbStorages::onDriveSelected(int index)
     m_pid.detach();
 
     // Формируем красивый HTML-блок с CSS-стилями и визуальными разделителями
-    QString resultText
-        = QString(
-              "<div style='line-height: 1.5;'>"
-              "  <div style='margin-bottom: 8px;'>"
-              "    <span style='color: #7f8c8d; font-weight: bold;'>📝 Аппаратный SN:</span><br>"
-              "    <span style='color: #2c3e50; font-size: 14px; font-weight: bold; font-family: "
-              "monospace;'>%1</span>"
-              "  </div>"
-              "  <hr style='border: 0; border-top: 1px dashed #dcdde1; margin: 8px 0;'>"
-              "  <div style='display: flex; justify-content: space-between;'>"
-              "    <div style='width: 48%; float: left;'>"
-              "      <span style='color: #7f8c8d; font-weight: bold;'>🏭 Vendor ID "
-              "(VID):</span><br>"
-              "      <span style='color: #2980b9; font-size: 14px; font-weight: bold; font-family: "
-              "monospace;'>%2</span>"
-              "    </div>"
-              "    <div style='width: 48%; float: right;'>"
-              "      <span style='color: #7f8c8d; font-weight: bold;'>📦 Product ID "
-              "(PID):</span><br>"
-              "      <span style='color: #27ae60; font-size: 14px; font-weight: bold; font-family: "
-              "monospace;'>%3</span>"
-              "    </div>"
-              "  </div>"
-              "  <div style='clear: both;'></div>"
-              "</div>")
-              .arg(m_hardwareSerial, m_vid, m_pid); // Передаем исправленные строки отображения
+    QString resultText = QString("<div style='line-height: 1.5;'>"
+                                 "  <div style='margin-bottom: 8px;'>"
+                                 "    <span style='color: #7f8c8d; font-weight: bold;'>📝 Аппаратный SN:</span><br>"
+                                 "    <span style='color: #2c3e50; font-size: 14px; font-weight: bold; font-family: "
+                                 "monospace;'>%1</span>"
+                                 "  </div>"
+                                 "  <hr style='border: 0; border-top: 1px dashed #dcdde1; margin: 8px 0;'>"
+                                 "  <div style='display: flex; justify-content: space-between;'>"
+                                 "    <div style='width: 48%; float: left;'>"
+                                 "      <span style='color: #7f8c8d; font-weight: bold;'>🏭 Vendor ID "
+                                 "(VID):</span><br>"
+                                 "      <span style='color: #2980b9; font-size: 14px; font-weight: bold; font-family: "
+                                 "monospace;'>%2</span>"
+                                 "    </div>"
+                                 "    <div style='width: 48%; float: right;'>"
+                                 "      <span style='color: #7f8c8d; font-weight: bold;'>📦 Product ID "
+                                 "(PID):</span><br>"
+                                 "      <span style='color: #27ae60; font-size: 14px; font-weight: bold; font-family: "
+                                 "monospace;'>%3</span>"
+                                 "    </div>"
+                                 "  </div>"
+                                 "  <div style='clear: both;'></div>"
+                                 "</div>")
+                             .arg(m_hardwareSerial, m_vid, m_pid); // Передаем исправленные строки отображения
 
     // Принудительно отвязываем сформированный HTML от внутренних буферов QString перед выводом
     resultText.detach();

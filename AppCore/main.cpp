@@ -49,8 +49,7 @@ int main(int argc, char *argv[])
     // Alt+Tab уменьшенная 256-я картинка выглядит мылом.
     QIcon app_icon;
     for (int size : {16, 20, 24, 32, 40, 48, 64, 96, 128, 256}) {
-        app_icon.addFile(QStringLiteral(":/images/appicon/allpass_%1.png").arg(size),
-                         QSize(size, size));
+        app_icon.addFile(QStringLiteral(":/images/appicon/allpass_%1.png").arg(size), QSize(size, size));
     }
     QApplication::setWindowIcon(app_icon);
 
@@ -81,13 +80,13 @@ int main(int argc, char *argv[])
     parser.process(a);
 
     PinCode pin;
-    const auto& warning_text = QString::fromUtf8("PIN-код должен быть любым %1-значным числом").arg(constants::pin_code_len);
+    const auto &warning_text =
+        QString::fromUtf8("PIN-код должен быть любым %1-значным числом").arg(constants::pin_code_len);
     // Ввод ПИН-кода осуществляется через диалоговое окно MyDialog.
     // Это исключает утечку ПИН-кода через историю терминала и системные утилиты типа ps/procfs.
     if (pin.length() == 0) {
         const QString current_version = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
-        MyDialog<constants::pin_code_len> dialog{
-            QString::fromUtf8("Введите PIN-код (%1)").arg(current_version)};
+        MyDialog<constants::pin_code_len> dialog{QString::fromUtf8("Введите PIN-код (%1)").arg(current_version)};
 
         const int result = dialog.exec();
         if (result != QDialog::Accepted) {

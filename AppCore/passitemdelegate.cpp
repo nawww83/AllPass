@@ -7,10 +7,7 @@
 #include <QPainter>
 #include <QTableWidget>
 
-PassEditDelegate::PassEditDelegate(QObject *parent)
-    : QStyledItemDelegate(parent)
-{
-}
+PassEditDelegate::PassEditDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
 
 void PassEditDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const
 {
@@ -35,9 +32,7 @@ void PassEditDelegate::initStyleOption(QStyleOptionViewItem *option, const QMode
     }
 }
 
-void PassEditDelegate::paint(QPainter *painter,
-                             const QStyleOptionViewItem &option,
-                             const QModelIndex &index) const
+void PassEditDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
     QVariant animData = index.data(roles::AnimationRole);
     QStyleOptionViewItem opt = option;
@@ -48,8 +43,8 @@ void PassEditDelegate::paint(QPainter *painter,
     const QTableWidget *table = qobject_cast<const QTableWidget *>(option.widget);
 
     // Проверяем, выделена ли ячейка (активна ли она в таблице)
-    bool isCellSelected = (table && table->currentIndex().row() == index.row()
-                           && table->currentIndex().column() == index.column());
+    bool isCellSelected =
+        (table && table->currentIndex().row() == index.row() && table->currentIndex().column() == index.column());
 
     // Отключаем стандартный пунктир Qt, чтобы рисовать красивую сплошную рамку
     opt.state &= ~QStyle::State_HasFocus;
@@ -60,7 +55,7 @@ void PassEditDelegate::paint(QPainter *painter,
     if (animData.isValid()) {
         QBrush bg = animData.value<QBrush>();
         painter->fillRect(option.rect, option.palette.base()); // Базовый белый/системный фон
-        painter->fillRect(option.rect, bg);                    // Накладываем оранжевый градиент
+        painter->fillRect(option.rect, bg); // Накладываем оранжевый градиент
 
         opt.state &= ~QStyle::State_Selected;
         opt.backgroundBrush = Qt::transparent;
@@ -128,9 +123,7 @@ void PassEditDelegate::setEditorData(QWidget *editor, const QModelIndex &index) 
     }
 }
 
-void PassEditDelegate::setModelData(QWidget *editor,
-                                    QAbstractItemModel *model,
-                                    const QModelIndex &index) const
+void PassEditDelegate::setModelData(QWidget *editor, QAbstractItemModel *model, const QModelIndex &index) const
 {
     if (index.column() == constants::pswd_column_idx) {
         QLineEdit *lineEdit = qobject_cast<QLineEdit *>(editor);
@@ -144,13 +137,10 @@ void PassEditDelegate::setModelData(QWidget *editor,
     }
 }
 
-bool PassEditDelegate::helpEvent(QHelpEvent *event,
-                                 QAbstractItemView *view,
-                                 const QStyleOptionViewItem &option,
+bool PassEditDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view, const QStyleOptionViewItem &option,
                                  const QModelIndex &index)
 {
-    if (event && event->type() == QEvent::ToolTip
-        && index.column() == constants::pswd_column_idx) {
+    if (event && event->type() == QEvent::ToolTip && index.column() == constants::pswd_column_idx) {
 
         // Пароль в тултип не попадает: tooltip — это отдельное окно ОС,
         // он виден на скриншотах/записи экрана и доступен другим приложениям.

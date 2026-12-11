@@ -40,7 +40,8 @@ static QString storage_directory()
 }
 
 #ifdef OS_Windows
-static void do_hidden(wchar_t* fileLPCWSTR) {
+static void do_hidden(wchar_t *fileLPCWSTR)
+{
     int attr = GetFileAttributes(fileLPCWSTR);
     if ((attr & FILE_ATTRIBUTE_HIDDEN) == 0) {
         SetFileAttributes(fileLPCWSTR, attr | FILE_ATTRIBUTE_HIDDEN);
@@ -48,7 +49,8 @@ static void do_hidden(wchar_t* fileLPCWSTR) {
 }
 
 // Измененная функция для защиты файла (совместимая с LLVM-MinGW)
-static void restrict_file_access(const QString& filePath) {
+static void restrict_file_access(const QString &filePath)
+{
     // SDDL строка: D:P — защищенный DACL (без наследования)
     // (A;;FA;;;OW) — Разрешить (A) Полный Доступ (FA) Владельцу объекта (OW)
     PCWSTR sddl = L"D:P(A;;FA;;;OW)";
@@ -66,12 +68,9 @@ static void restrict_file_access(const QString& filePath) {
             std::wstring mutablePath = filePath.toStdWString();
 
             // Применяем DACL и явно защищаем его от унаследованных прав
-            SetNamedSecurityInfoW(
-                mutablePath.data(), // Передаем некостантный указатель wchar_t*
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                nullptr, nullptr, pDacl, nullptr
-                );
+            SetNamedSecurityInfoW(mutablePath.data(), // Передаем некостантный указатель wchar_t*
+                                  SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                  nullptr, nullptr, pDacl, nullptr);
         }
         if (pSD) {
             LocalFree(pSD);
@@ -80,11 +79,10 @@ static void restrict_file_access(const QString& filePath) {
 }
 #endif
 
+namespace api_v1 {
 
-namespace api_v1
+static void finalize_encryption(Encryption &enc)
 {
-
-static void finalize_encryption(Encryption& enc) {
     while (enc.counter > 0) {
         enc.gamma_gen->back_u64();
         enc.counter--;
@@ -94,7 +92,8 @@ static void finalize_encryption(Encryption& enc) {
     enc.gamma = 0;
 }
 
-static void init_encryption(Encryption& enc, uint seed) {
+static void init_encryption(Encryption &enc, uint seed)
+{
     enc.aligner64 = 0;
     // Защита от повторной инициализации
     if (enc.counter != 0) {
@@ -109,7 +108,8 @@ static void init_encryption(Encryption& enc, uint seed) {
     enc.gamma = 0;
 }
 
-static void encrypt256_inner(const QByteArray& in, QByteArray& out, Encryption& enc) {
+static void encrypt256_inner(const QByteArray &in, QByteArray &out, Encryption &enc)
+{
     if (in.size() % 256 != 0) {
         qDebug() << "Encryption error: data size is not a 256*k bytes";
         return;
@@ -128,7 +128,8 @@ static void encrypt256_inner(const QByteArray& in, QByteArray& out, Encryption& 
     }
 }
 
-static void decrypt256_inner(const QByteArray& in, QByteArray& out, Encryption& dec) {
+static void decrypt256_inner(const QByteArray &in, QByteArray &out, Encryption &dec)
+{
     if (in.size() % 256 != 0) {
         qDebug() << "Inner decryption error: data size is not a 256*k bytes";
         return;
@@ -147,7 +148,8 @@ static void decrypt256_inner(const QByteArray& in, QByteArray& out, Encryption& 
     }
 }
 
-static void encrypt(const QByteArray& in, QByteArray& out, Encryption& enc) {
+static void encrypt(const QByteArray &in, QByteArray &out, Encryption &enc)
+{
     if (!enc.gamma_gen)
         return; // Защита от nullptr
     for (auto it = in.begin(); it != in.end(); it++) {
@@ -164,7 +166,8 @@ static void encrypt(const QByteArray& in, QByteArray& out, Encryption& enc) {
     }
 }
 
-static void decrypt(const QByteArray& in, QByteArray& out, Encryption& dec) {
+static void decrypt(const QByteArray &in, QByteArray &out, Encryption &dec)
+{
     if (!dec.gamma_gen)
         return; // Защита от nullptr
     for (auto it = in.begin(); it != in.end(); it++) {
@@ -181,7 +184,8 @@ static void decrypt(const QByteArray& in, QByteArray& out, Encryption& dec) {
     }
 }
 
-static void encode_dlog256(const QByteArray& in, QByteArray& out, uint8_t key_byte) {
+static void encode_dlog256(const QByteArray &in, QByteArray &out, uint8_t key_byte)
+{
     constexpr int p = 257;
     const int n = in.size();
     out.resize(n);
@@ -195,7 +199,8 @@ static void encode_dlog256(const QByteArray& in, QByteArray& out, uint8_t key_by
         int x = a;
         int counter = 0;
         while (counter++ < (p - 1)) {
-            if (x <= 0 || x >= p) x = 1; // Защита от потенциального повреждения памяти
+            if (x <= 0 || x >= p)
+                x = 1; // Защита от потенциального повреждения памяти
 
             out[i * (p - 1) + x - 1] = in[i * (p - 1) + counter - 1];
             x = (x * a) % p;
@@ -203,7 +208,8 @@ static void encode_dlog256(const QByteArray& in, QByteArray& out, uint8_t key_by
     }
 }
 
-static void decode_dlog256(const QByteArray& in, QByteArray& out, uint8_t key_byte) {
+static void decode_dlog256(const QByteArray &in, QByteArray &out, uint8_t key_byte)
+{
     constexpr int p = 257;
     const int n = in.size();
     if (n % (p - 1) != 0) {
@@ -220,7 +226,8 @@ static void decode_dlog256(const QByteArray& in, QByteArray& out, uint8_t key_by
         int x = a;
         int counter = 0;
         while (counter++ < (p - 1)) {
-            if (x <= 0 || x >= p) x = 1;
+            if (x <= 0 || x >= p)
+                x = 1;
 
             out[i * (p - 1) + counter - 1] = in[i * (p - 1) + x - 1];
             x = (x * a) % p;
@@ -267,9 +274,7 @@ static bool extract_and_check_hash128(QByteArray &bytes, HashMode mode)
     const int hash_offset = bytes.size() - hash_size;
 
     // Извлекаем хэш из хвоста массива
-    std::copy_n(bytes.constData() + hash_offset,
-                hash_size,
-                reinterpret_cast<char *>(&extracted_hash));
+    std::copy_n(bytes.constData() + hash_offset, hash_size, reinterpret_cast<char *>(&extracted_hash));
 
     // 2. Выжигаем оригинальный хэш в ОЗУ через нашу надежную erase_bytes.
     // Передаем указатель точно на начало хэша в хвосте буфера.
@@ -297,30 +302,29 @@ static bool extract_and_check_hash128(QByteArray &bytes, HashMode mode)
 
 // S-Box для нелинейности
 static constexpr unsigned char SBOX[256] = {
-    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
-    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
-    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
-    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
-    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
-    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
-    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
-    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
-    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
-    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
-    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
-    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
-    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
-    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
-    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
-    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16
-};
+    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76, 0xca, 0x82, 0xc9,
+    0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0, 0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f,
+    0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15, 0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07,
+    0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75, 0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3,
+    0x29, 0xe3, 0x2f, 0x84, 0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58,
+    0xcf, 0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8, 0x51, 0xa3,
+    0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2, 0xcd, 0x0c, 0x13, 0xec, 0x5f,
+    0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73, 0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88,
+    0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb, 0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac,
+    0x62, 0x91, 0x95, 0xe4, 0x79, 0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a,
+    0xae, 0x08, 0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a, 0x70,
+    0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e, 0xe1, 0xf8, 0x98, 0x11,
+    0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf, 0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42,
+    0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16};
 
 // Эта проверка не занимает времени при работе программы,
 // она сработает только в момент компиляции.
-static constexpr bool validate_sbox() {
+static constexpr bool validate_sbox()
+{
     bool seen[256] = {false};
     for (int i = 0; i < 256; ++i) {
-        if (seen[SBOX[i]]) return false;
+        if (seen[SBOX[i]])
+            return false;
         seen[SBOX[i]] = true;
     }
     return true;
@@ -334,7 +338,8 @@ static_assert(validate_sbox(), "SBOX must be a valid permutation (no duplicates)
 static constexpr uchar SECRET_SALT = 0x5A;
 
 // Объект-вычислитель для одного прохода
-struct CRCProcessor {
+struct CRCProcessor
+{
     int b_mod, s_mod, s0;
     bool init_swap;
 
@@ -344,10 +349,13 @@ struct CRCProcessor {
 
     // Конструктор инициализирует начальное состояние
     CRCProcessor(int b, int s, bool sw, int _s0)
-        : b_mod(b), s_mod(s), s0(_s0), init_swap(sw), sequence(_s0), current_swap(sw) {}
+        : b_mod(b), s_mod(s), s0(_s0), init_swap(sw), sequence(_s0), current_swap(sw)
+    {
+    }
 
     // Обработка одного байта
-    inline void process(int i, uchar byte) {
+    inline void process(int i, uchar byte)
+    {
         const bool doit = current_swap ? i % b_mod != 0 : i % b_mod == 0;
         sequence = doit ? (sequence % b_mod) + 1 : sequence + 1;
 
@@ -355,23 +363,22 @@ struct CRCProcessor {
         crc = SBOX[crc ^ static_cast<uchar>(mul * byte)];
         crc = static_cast<uchar>((crc << 3) | (crc >> 5));
 
-        if (s_mod > 0 && (i % s_mod) == 0) current_swap = !current_swap;
+        if (s_mod > 0 && (i % s_mod) == 0)
+            current_swap = !current_swap;
     }
 };
 
-static QByteArray encode_crc(const QByteArray& data) {
+static QByteArray encode_crc(const QByteArray &data)
+{
     // Создаем кортеж со всеми 16 процессорами.
     auto processors = std::make_tuple(
-        CRCProcessor(119, 140, false, 10), CRCProcessor(15, 106, false, 10),
-        CRCProcessor(20, 74, false, 10),  CRCProcessor(65, 41, false, 10),
-        CRCProcessor(119, 140, true, 10),  CRCProcessor(15, 106, true, 10),
-        CRCProcessor(20, 74, true, 10),   CRCProcessor(65, 41, true, 10),
+        CRCProcessor(119, 140, false, 10), CRCProcessor(15, 106, false, 10), CRCProcessor(20, 74, false, 10),
+        CRCProcessor(65, 41, false, 10), CRCProcessor(119, 140, true, 10), CRCProcessor(15, 106, true, 10),
+        CRCProcessor(20, 74, true, 10), CRCProcessor(65, 41, true, 10),
 
-        CRCProcessor(208, 201, false, 61), CRCProcessor(1, 109, false, 61),
-        CRCProcessor(119, 26, false, 61),  CRCProcessor(20, 203, false, 61),
-        CRCProcessor(208, 201, true, 61),  CRCProcessor(1, 109, true, 61),
-        CRCProcessor(119, 26, true, 61),   CRCProcessor(20, 203, true, 61)
-        );
+        CRCProcessor(208, 201, false, 61), CRCProcessor(1, 109, false, 61), CRCProcessor(119, 26, false, 61),
+        CRCProcessor(20, 203, false, 61), CRCProcessor(208, 201, true, 61), CRCProcessor(1, 109, true, 61),
+        CRCProcessor(119, 26, true, 61), CRCProcessor(20, 203, true, 61));
 
     uchar c1 = SECRET_SALT ^ 0xFF;
 
@@ -381,9 +388,11 @@ static QByteArray encode_crc(const QByteArray& data) {
         c1 = SBOX[c1 ^ byte];
 
         // Применяем лямбду ко всем элементам кортежа
-        std::apply([i, byte](auto&... p) {
-            (p.process(i, byte), ...); // Fold expression (C++17)
-        }, processors);
+        std::apply(
+            [i, byte](auto &...p) {
+                (p.process(i, byte), ...); // Fold expression (C++17)
+            },
+            processors);
     }
 
     // Сборка результата
@@ -391,15 +400,15 @@ static QByteArray encode_crc(const QByteArray& data) {
     out.reserve(17);
     out.append(static_cast<char>(c1));
 
-    std::apply([&out](auto&... p) {
-        (out.append(static_cast<char>(p.crc)), ...);
-    }, processors);
+    std::apply([&out](auto &...p) { (out.append(static_cast<char>(p.crc)), ...); }, processors);
 
     return out;
 }
 
-static bool decode_crc(const QByteArray& data, const QByteArray& received_crc) {
-    if (received_crc.size() != 17) return false;
+static bool decode_crc(const QByteArray &data, const QByteArray &received_crc)
+{
+    if (received_crc.size() != 17)
+        return false;
     return (encode_crc(data) == received_crc);
 }
 
@@ -410,66 +419,64 @@ StorageManager::StorageManager()
     // Версии, которые умеет читать эта сборка. Новые версии ПО добавлять
     // сюда, старые — не удалять: иначе ранее созданные базы перестанут
     // открываться. v4.00 и v4.01 — один формат (разные версии ПО).
-    *g_supported_as_version_1
-        = QSet{QString("v3.00"), QString("v3.01"), QString("v3.02"),
-               QString("v4.00"), QString("v4.01")};
+    *g_supported_as_version_1 =
+        QSet{QString("v3.00"), QString("v3.01"), QString("v3.02"), QString("v4.00"), QString("v4.01")};
 
     // Новые хранилища создаются в актуальном формате.
     mVersionLabel = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
     mHashMode = HashMode::V4;
 }
 
-template<int version>
-QByteArray do_encode(QByteArray &encoded_string, Encryption &enc, Encryption &enc_inner,
-                     HashMode mode)
+template <int version>
+QByteArray do_encode(QByteArray &encoded_string, Encryption &enc, Encryption &enc_inner, HashMode mode)
 {
     QByteArray out;
-#define my_encode(ns, K, R) \
-    ns::init_encryption(enc, 0); \
-    utils::padd<K>(encoded_string); \
-    const int N = encoded_string.length(); \
-    const int Q = N / K; \
-    QByteArray crc; \
-    const auto it = encoded_string.cbegin(); \
-    for (int q = 0; q < Q; ++q) { \
-        QByteArray in(it + q * K, K); \
-        crc.append(ns::encode_crc(in)); \
-    } \
-    encoded_string.append(crc); \
-    if (encoded_string.length() % (K + R) != 0) { \
-        qDebug() << "CRC encode failure: output size is not a multpile of " << (K + R) << " : " \
-                 << encoded_string.size() << ", Q: " << Q; \
-        ns::finalize_encryption(enc); \
-        utils::erase_bytes(encoded_string); /* Выжигаем при ошибке */ \
-        utils::erase_bytes(crc); \
-        return {}; \
-    } \
-    uint32_t seed2 = std::random_device{}(); \
-    ns::init_encryption(enc_inner, seed2); \
-    QByteArray encrypted_inner; \
-    ns::encrypt256_inner(encoded_string, encrypted_inner, enc_inner); \
-    QByteArray permuted; \
-    uint8_t dlog_key = static_cast<uint8_t>(seed2 & 0xFF); \
-    ns::encode_dlog256(encrypted_inner, permuted, dlog_key); \
-    ns::insert_hash128(permuted, mode); \
-    crc = utils::xor_data_by_seed(crc, seed2); \
-    permuted.append(crc); \
-    QByteArray seed_b = utils::seed_to_bytes(seed2); \
-    permuted.append(seed_b); \
-    ns::encrypt(permuted, out, enc); \
-    ns::finalize_encryption(enc); \
-    ns::finalize_encryption(enc_inner); \
-\
-    /* Жестко выжигаем оригинальный буфер открытого текста, */ \
-    /* который был дополнен и модифицирован внутри do_encode */ \
-    utils::erase_bytes(encoded_string); \
-\
-    /* Затираем промежуточные секретные буферы перед выходом */ \
-    utils::erase_bytes(encrypted_inner); \
-    utils::erase_bytes(permuted); \
-    utils::erase_bytes(crc); \
-    utils::erase_bytes(seed_b); \
-    volatile uint32_t *p_seed = &seed2; \
+#define my_encode(ns, K, R)                                                                                            \
+    ns::init_encryption(enc, 0);                                                                                       \
+    utils::padd<K>(encoded_string);                                                                                    \
+    const int N = encoded_string.length();                                                                             \
+    const int Q = N / K;                                                                                               \
+    QByteArray crc;                                                                                                    \
+    const auto it = encoded_string.cbegin();                                                                           \
+    for (int q = 0; q < Q; ++q) {                                                                                      \
+        QByteArray in(it + q * K, K);                                                                                  \
+        crc.append(ns::encode_crc(in));                                                                                \
+    }                                                                                                                  \
+    encoded_string.append(crc);                                                                                        \
+    if (encoded_string.length() % (K + R) != 0) {                                                                      \
+        qDebug() << "CRC encode failure: output size is not a multpile of " << (K + R) << " : "                        \
+                 << encoded_string.size() << ", Q: " << Q;                                                             \
+        ns::finalize_encryption(enc);                                                                                  \
+        utils::erase_bytes(encoded_string); /* Выжигаем при ошибке */                                 \
+        utils::erase_bytes(crc);                                                                                       \
+        return {};                                                                                                     \
+    }                                                                                                                  \
+    uint32_t seed2 = std::random_device{}();                                                                           \
+    ns::init_encryption(enc_inner, seed2);                                                                             \
+    QByteArray encrypted_inner;                                                                                        \
+    ns::encrypt256_inner(encoded_string, encrypted_inner, enc_inner);                                                  \
+    QByteArray permuted;                                                                                               \
+    uint8_t dlog_key = static_cast<uint8_t>(seed2 & 0xFF);                                                             \
+    ns::encode_dlog256(encrypted_inner, permuted, dlog_key);                                                           \
+    ns::insert_hash128(permuted, mode);                                                                                \
+    crc = utils::xor_data_by_seed(crc, seed2);                                                                         \
+    permuted.append(crc);                                                                                              \
+    QByteArray seed_b = utils::seed_to_bytes(seed2);                                                                   \
+    permuted.append(seed_b);                                                                                           \
+    ns::encrypt(permuted, out, enc);                                                                                   \
+    ns::finalize_encryption(enc);                                                                                      \
+    ns::finalize_encryption(enc_inner);                                                                                \
+                                                                                                                       \
+    /* Жестко выжигаем оригинальный буфер открытого текста, */           \
+    /* который был дополнен и модифицирован внутри do_encode */                  \
+    utils::erase_bytes(encoded_string);                                                                                \
+                                                                                                                       \
+    /* Затираем промежуточные секретные буферы перед выходом */        \
+    utils::erase_bytes(encrypted_inner);                                                                               \
+    utils::erase_bytes(permuted);                                                                                      \
+    utils::erase_bytes(crc);                                                                                           \
+    utils::erase_bytes(seed_b);                                                                                        \
+    volatile uint32_t *p_seed = &seed2;                                                                                \
     *p_seed = 0;
 
     if constexpr (version == 1) {
@@ -479,137 +486,135 @@ QByteArray do_encode(QByteArray &encoded_string, Encryption &enc, Encryption &en
     return out;
 }
 
-template<int version>
-QByteArray do_decode(QByteArray &data, Encryption &dec, Encryption &dec_inner, HashMode mode)
+template <int version> QByteArray do_decode(QByteArray &data, Encryption &dec, Encryption &dec_inner, HashMode mode)
 {
     QByteArray decoded_data;
-#define my_decode(ns, K, R) \
-    constexpr int hash_size = 16; \
-    ns::init_encryption(dec, 0); \
-    QByteArray decrypted; \
-    ns::decrypt(data, decrypted, dec); \
-    decrypted.detach(); \
-\
-    if (decrypted.size() < static_cast<int>(sizeof(uint32_t))) { \
-        qDebug() << "Decode failure: input size is too small: " << decrypted.size(); \
-        ns::finalize_encryption(dec); \
-        return {}; \
-    } \
-\
-    /* 1. Извлекаем 4 байта случайного сида с самого конца массива */ \
-    uint32_t seed2 = utils::seed_from_bytes_pop_back(decrypted); \
-\
-    /* 2. Рассчитываем Q по физическому размеру оставшегося крипто-блока */ \
-    const int block_divider = (K + 2 * R); \
-    const int Q = (decrypted.size() - hash_size) / block_divider; \
-    const int Res = (decrypted.size() - hash_size) % block_divider; \
-\
-    if (Res != 0 || Q <= 0) { \
-        qDebug() << "CRC decode failure: input size bad: " << decrypted.size() << ", Q: " << Q; \
-        ns::finalize_encryption(dec); \
-        utils::erase_bytes(decrypted); \
-        return {}; \
-    } \
-\
-    const int single_crc_block_len = Q * R; \
-    const int decrypted_crc_offset = decrypted.size() - single_crc_block_len; \
-\
-    /* 3. Извлекаем внешний блок CRC с хвоста массива в ПРЯМОМ блочном порядке */ \
-    QByteArray crc(decrypted.constData() + decrypted_crc_offset, single_crc_block_len); \
-\
-    /* Дешифруем извлеченный CRC на чистом состоянии генераторов */ \
-    crc = utils::xor_data_by_seed(crc, seed2); \
-\
-    /* Физически выжигаем и отсекаем блок CRC с самого конца массива decrypted */ \
-    uint8_t *crc_clear_ptr = reinterpret_cast<uint8_t *>(decrypted.data()) + decrypted_crc_offset; \
-    utils::erase_raw_bytes(crc_clear_ptr, single_crc_block_len); \
-    decrypted.resize(decrypted_crc_offset); \
-\
-    /* 4. Теперь в самом хвосте decrypted остался чистый 16-байтный хэш. Проверяем его */ \
-    if (!ns::extract_and_check_hash128(decrypted, mode)) { \
-        qDebug() << "Hash128 check failure."; \
-        ns::finalize_encryption(dec); \
-        utils::erase_bytes(crc); \
-        utils::erase_bytes(decrypted); \
-        return {}; \
-    } \
-\
-    QByteArray depermuted; \
-    uint8_t dlog_key = static_cast<uint8_t>(seed2 & 0xFF); \
-    ns::decode_dlog256(decrypted, depermuted, dlog_key); \
-\
-    ns::init_encryption(dec_inner, seed2); \
-    ns::decrypt256_inner(depermuted, decoded_data, dec_inner); \
-    decoded_data.detach(); \
-\
-    if (decoded_data.size() < single_crc_block_len) { \
-        ns::finalize_encryption(dec); \
-        ns::finalize_encryption(dec_inner); \
-        utils::erase_bytes(crc); \
-        utils::erase_bytes(decrypted); \
-        utils::erase_bytes(depermuted); \
-        utils::erase_bytes(decoded_data); \
-        return {}; \
-    } \
-\
+#define my_decode(ns, K, R)                                                                                                                                \
+    constexpr int hash_size = 16;                                                                                                                          \
+    ns::init_encryption(dec, 0);                                                                                                                           \
+    QByteArray decrypted;                                                                                                                                  \
+    ns::decrypt(data, decrypted, dec);                                                                                                                     \
+    decrypted.detach();                                                                                                                                    \
+                                                                                                                                                           \
+    if (decrypted.size() < static_cast<int>(sizeof(uint32_t))) {                                                                                           \
+        qDebug() << "Decode failure: input size is too small: " << decrypted.size();                                                                       \
+        ns::finalize_encryption(dec);                                                                                                                      \
+        return {};                                                                                                                                         \
+    }                                                                                                                                                      \
+                                                                                                                                                           \
+    /* 1. Извлекаем 4 байта случайного сида с самого конца массива */                                       \
+    uint32_t seed2 = utils::seed_from_bytes_pop_back(decrypted);                                                                                           \
+                                                                                                                                                           \
+    /* 2. Рассчитываем Q по физическому размеру оставшегося крипто-блока */                          \
+    const int block_divider = (K + 2 * R);                                                                                                                 \
+    const int Q = (decrypted.size() - hash_size) / block_divider;                                                                                          \
+    const int Res = (decrypted.size() - hash_size) % block_divider;                                                                                        \
+                                                                                                                                                           \
+    if (Res != 0 || Q <= 0) {                                                                                                                              \
+        qDebug() << "CRC decode failure: input size bad: " << decrypted.size() << ", Q: " << Q;                                                            \
+        ns::finalize_encryption(dec);                                                                                                                      \
+        utils::erase_bytes(decrypted);                                                                                                                     \
+        return {};                                                                                                                                         \
+    }                                                                                                                                                      \
+                                                                                                                                                           \
+    const int single_crc_block_len = Q * R;                                                                                                                \
+    const int decrypted_crc_offset = decrypted.size() - single_crc_block_len;                                                                              \
+                                                                                                                                                           \
+    /* 3. Извлекаем внешний блок CRC с хвоста массива в ПРЯМОМ блочном порядке */                   \
+    QByteArray crc(decrypted.constData() + decrypted_crc_offset, single_crc_block_len);                                                                    \
+                                                                                                                                                           \
+    /* Дешифруем извлеченный CRC на чистом состоянии генераторов */                                        \
+    crc = utils::xor_data_by_seed(crc, seed2);                                                                                                             \
+                                                                                                                                                           \
+    /* Физически выжигаем и отсекаем блок CRC с самого конца массива decrypted */                         \
+    uint8_t *crc_clear_ptr = reinterpret_cast<uint8_t *>(decrypted.data()) + decrypted_crc_offset;                                                         \
+    utils::erase_raw_bytes(crc_clear_ptr, single_crc_block_len);                                                                                           \
+    decrypted.resize(decrypted_crc_offset);                                                                                                                \
+                                                                                                                                                           \
+    /* 4. Теперь в самом хвосте decrypted остался чистый 16-байтный хэш. Проверяем его */             \
+    if (!ns::extract_and_check_hash128(decrypted, mode)) {                                                                                                 \
+        qDebug() << "Hash128 check failure.";                                                                                                              \
+        ns::finalize_encryption(dec);                                                                                                                      \
+        utils::erase_bytes(crc);                                                                                                                           \
+        utils::erase_bytes(decrypted);                                                                                                                     \
+        return {};                                                                                                                                         \
+    }                                                                                                                                                      \
+                                                                                                                                                           \
+    QByteArray depermuted;                                                                                                                                 \
+    uint8_t dlog_key = static_cast<uint8_t>(seed2 & 0xFF);                                                                                                 \
+    ns::decode_dlog256(decrypted, depermuted, dlog_key);                                                                                                   \
+                                                                                                                                                           \
+    ns::init_encryption(dec_inner, seed2);                                                                                                                 \
+    ns::decrypt256_inner(depermuted, decoded_data, dec_inner);                                                                                             \
+    decoded_data.detach();                                                                                                                                 \
+                                                                                                                                                           \
+    if (decoded_data.size() < single_crc_block_len) {                                                                                                      \
+        ns::finalize_encryption(dec);                                                                                                                      \
+        ns::finalize_encryption(dec_inner);                                                                                                                \
+        utils::erase_bytes(crc);                                                                                                                           \
+        utils::erase_bytes(decrypted);                                                                                                                     \
+        utils::erase_bytes(depermuted);                                                                                                                    \
+        utils::erase_bytes(decoded_data);                                                                                                                  \
+        return {};                                                                                                                                         \
+    }                                                                                                                                                      \
+                                                                                                                                                           \
     /* 5. Извлекаем внутренний crc_copy из расшифрованных данных в ПРЯМОМ блочном порядке */ \
-    const int decoded_crc_offset = decoded_data.size() - single_crc_block_len; \
-    QByteArray crc_copy(decoded_data.constData() + decoded_crc_offset, single_crc_block_len); \
-\
-    uint8_t *decoded_tail_ptr = reinterpret_cast<uint8_t *>(decoded_data.data()) \
-                                + decoded_crc_offset; \
-    utils::erase_raw_bytes(decoded_tail_ptr, single_crc_block_len); \
-    decoded_data.resize(decoded_crc_offset); \
-\
-    /* Constant-Time побайтовая сверка CRC */ \
-    uint8_t diff = 0; \
-    if (crc.size() != crc_copy.size()) { \
-        diff = 1; \
-    } else { \
-        const uint8_t *p_crc = reinterpret_cast<const uint8_t *>(crc.constData()); \
-        const uint8_t *p_copy = reinterpret_cast<const uint8_t *>(crc_copy.constData()); \
-        for (int i = 0; i < crc.size(); ++i) { \
-            diff |= (p_crc[i] ^ p_copy[i]); \
-        } \
-    } \
-\
-    if (diff != 0) { \
-        qDebug() << "CRC decode failure: crc != crc_copy."; \
-        ns::finalize_encryption(dec); \
-        ns::finalize_encryption(dec_inner); \
-        utils::erase_bytes(crc); \
-        utils::erase_bytes(crc_copy); \
-        utils::erase_bytes(decrypted); \
-        utils::erase_bytes(depermuted); \
-        utils::erase_bytes(decoded_data); \
-        return {}; \
-    } \
-\
-    /* Проверка блочной целостности S-Box CRC */ \
-    const auto it = decoded_data.cbegin(); \
-    const auto it_crc = crc_copy.cbegin(); \
-    for (int q = 0; q < Q; ++q) { \
-        const QByteArray in(it + q * K, K); \
-        QByteArray crc_(it_crc + q * R, R); \
-        if (!ns::decode_crc(in, crc_)) { \
-            qDebug() << "CRC: storage data failure, q: " << q; \
-            ns::finalize_encryption(dec); \
-            ns::finalize_encryption(dec_inner); \
-            utils::erase_bytes(crc); \
-            utils::erase_bytes(crc_copy); \
-            utils::erase_bytes(decrypted); \
-            utils::erase_bytes(depermuted); \
-            utils::erase_bytes(decoded_data); \
-            return {}; \
-        } \
-    } \
-\
-    ns::finalize_encryption(dec); \
-    ns::finalize_encryption(dec_inner); \
-    utils::dpadd(decoded_data); \
-    utils::erase_bytes(crc); \
-    utils::erase_bytes(crc_copy); \
-    utils::erase_bytes(decrypted); \
+    const int decoded_crc_offset = decoded_data.size() - single_crc_block_len;                                                                             \
+    QByteArray crc_copy(decoded_data.constData() + decoded_crc_offset, single_crc_block_len);                                                              \
+                                                                                                                                                           \
+    uint8_t *decoded_tail_ptr = reinterpret_cast<uint8_t *>(decoded_data.data()) + decoded_crc_offset;                                                     \
+    utils::erase_raw_bytes(decoded_tail_ptr, single_crc_block_len);                                                                                        \
+    decoded_data.resize(decoded_crc_offset);                                                                                                               \
+                                                                                                                                                           \
+    /* Constant-Time побайтовая сверка CRC */                                                                                              \
+    uint8_t diff = 0;                                                                                                                                      \
+    if (crc.size() != crc_copy.size()) {                                                                                                                   \
+        diff = 1;                                                                                                                                          \
+    } else {                                                                                                                                               \
+        const uint8_t *p_crc = reinterpret_cast<const uint8_t *>(crc.constData());                                                                         \
+        const uint8_t *p_copy = reinterpret_cast<const uint8_t *>(crc_copy.constData());                                                                   \
+        for (int i = 0; i < crc.size(); ++i) {                                                                                                             \
+            diff |= (p_crc[i] ^ p_copy[i]);                                                                                                                \
+        }                                                                                                                                                  \
+    }                                                                                                                                                      \
+                                                                                                                                                           \
+    if (diff != 0) {                                                                                                                                       \
+        qDebug() << "CRC decode failure: crc != crc_copy.";                                                                                                \
+        ns::finalize_encryption(dec);                                                                                                                      \
+        ns::finalize_encryption(dec_inner);                                                                                                                \
+        utils::erase_bytes(crc);                                                                                                                           \
+        utils::erase_bytes(crc_copy);                                                                                                                      \
+        utils::erase_bytes(decrypted);                                                                                                                     \
+        utils::erase_bytes(depermuted);                                                                                                                    \
+        utils::erase_bytes(decoded_data);                                                                                                                  \
+        return {};                                                                                                                                         \
+    }                                                                                                                                                      \
+                                                                                                                                                           \
+    /* Проверка блочной целостности S-Box CRC */                                                                                 \
+    const auto it = decoded_data.cbegin();                                                                                                                 \
+    const auto it_crc = crc_copy.cbegin();                                                                                                                 \
+    for (int q = 0; q < Q; ++q) {                                                                                                                          \
+        const QByteArray in(it + q * K, K);                                                                                                                \
+        QByteArray crc_(it_crc + q * R, R);                                                                                                                \
+        if (!ns::decode_crc(in, crc_)) {                                                                                                                   \
+            qDebug() << "CRC: storage data failure, q: " << q;                                                                                             \
+            ns::finalize_encryption(dec);                                                                                                                  \
+            ns::finalize_encryption(dec_inner);                                                                                                            \
+            utils::erase_bytes(crc);                                                                                                                       \
+            utils::erase_bytes(crc_copy);                                                                                                                  \
+            utils::erase_bytes(decrypted);                                                                                                                 \
+            utils::erase_bytes(depermuted);                                                                                                                \
+            utils::erase_bytes(decoded_data);                                                                                                              \
+            return {};                                                                                                                                     \
+        }                                                                                                                                                  \
+    }                                                                                                                                                      \
+                                                                                                                                                           \
+    ns::finalize_encryption(dec);                                                                                                                          \
+    ns::finalize_encryption(dec_inner);                                                                                                                    \
+    utils::dpadd(decoded_data);                                                                                                                            \
+    utils::erase_bytes(crc);                                                                                                                               \
+    utils::erase_bytes(crc_copy);                                                                                                                          \
+    utils::erase_bytes(decrypted);                                                                                                                         \
     utils::erase_bytes(depermuted);
 
     if constexpr (version == 1) {
@@ -713,8 +718,7 @@ bool StorageManager::SaveToStorage(const QTableWidget *const ro_table, bool save
         // Основное хранилище записать не удалось — пытаемся спасти резервную копию.
         if (!write_file(mStorageNameBackUp)) {
             QMessageBox mb;
-            mb.critical(nullptr,
-                        QString::fromUtf8("Ошибка сохранения."),
+            mb.critical(nullptr, QString::fromUtf8("Ошибка сохранения."),
                         QString::fromUtf8("Файловая ошибка сохранения таблицы в хранилище."));
             return false;
         }
@@ -738,8 +742,7 @@ bool StorageManager::SaveToStorage(const QTableWidget *const ro_table, bool save
 
     if (!write_file(mStorageNameBackUp)) {
         QMessageBox mb;
-        mb.warning(nullptr,
-                   QString::fromUtf8("Резервная копия не создана."),
+        mb.warning(nullptr, QString::fromUtf8("Резервная копия не создана."),
                    QString::fromUtf8("Хранилище сохранено, но резервную копию создать не удалось."));
     } else {
 #ifdef OS_Windows
@@ -794,12 +797,10 @@ Loading_Errors StorageManager::LoadFromStorage(QTableWidget *const wr_table, Fil
         const int version_start_offset = raw_data.size() - version_len;
 
         // 1. Извлекаем строку версии из константной памяти оригинального массива
-        QString read_version = QString::fromUtf8(raw_data.constData() + version_start_offset,
-                                                 version_len);
+        QString read_version = QString::fromUtf8(raw_data.constData() + version_start_offset, version_len);
 
         // 2. Выжигаем текстовый маркер версии прямо в физической памяти ОЗУ
-        uint8_t *version_tail_ptr = reinterpret_cast<uint8_t *>(raw_data.data())
-                                    + version_start_offset;
+        uint8_t *version_tail_ptr = reinterpret_cast<uint8_t *>(raw_data.data()) + version_start_offset;
         utils::erase_raw_bytes(version_tail_ptr, version_len);
 
         // 3. Отсекаем хвост: создаем новый QByteArray, содержащий только крипто-блок.
@@ -968,8 +969,10 @@ bool StorageManager::SyncBackupStorage()
         } else {
             // Если не удалось открыть на чтение для сравнения, форсируем обновление
             need_update = true;
-            if (orig_file.isOpen()) orig_file.close();
-            if (backup_file.isOpen()) backup_file.close();
+            if (orig_file.isOpen())
+                orig_file.close();
+            if (backup_file.isOpen())
+                backup_file.close();
         }
     }
 
@@ -1011,7 +1014,7 @@ bool StorageManager::FileIsExist() const
     return file.exists();
 }
 
-bool StorageManager::FileIsExist(const QString& name) const
+bool StorageManager::FileIsExist(const QString &name) const
 {
     if (name.isEmpty())
         return false;
@@ -1019,7 +1022,7 @@ bool StorageManager::FileIsExist(const QString& name) const
     return file.exists();
 }
 
-bool StorageManager::BackupFileIsExist(const QString& name) const
+bool StorageManager::BackupFileIsExist(const QString &name) const
 {
     if (name.isEmpty())
         return false;
@@ -1072,9 +1075,10 @@ bool StorageManager::WasUpdated() const
     return mWasUpdated;
 }
 
-bool StorageManager::IsSuccess() const {
-    return mEnc.gamma_gen->is_succes() && mDec.gamma_gen->is_succes()
-           && mEncInner.gamma_gen->is_succes() && mDecInner.gamma_gen->is_succes();
+bool StorageManager::IsSuccess() const
+{
+    return mEnc.gamma_gen->is_succes() && mDec.gamma_gen->is_succes() && mEncInner.gamma_gen->is_succes()
+           && mDecInner.gamma_gen->is_succes();
 }
 
 bool StorageManager::IsTryToLoadFromTmp() const
@@ -1096,7 +1100,8 @@ void StorageManager::AfterUpdate()
 
 void StorageManager::SetName(const QString &name)
 {
-    if (!name.isEmpty()) mSetCounter++;
+    if (!name.isEmpty())
+        mSetCounter++;
 
     if (name.isEmpty()) {
         mStorageName.clear();
@@ -1139,7 +1144,7 @@ QString StorageManager::VersionLabel() const
     return mVersionLabel;
 }
 
-QString StorageManager::ReadVersionLabel(const QString& name) const
+QString StorageManager::ReadVersionLabel(const QString &name) const
 {
     if (name.isEmpty())
         return {};
@@ -1159,7 +1164,7 @@ QString StorageManager::ReadVersionLabel(const QString& name) const
     return QString::fromUtf8(file.read(5));
 }
 
-bool StorageManager::ConvertedBackupExists(const QString& name) const
+bool StorageManager::ConvertedBackupExists(const QString &name) const
 {
     if (name.isEmpty())
         return false;
@@ -1171,7 +1176,7 @@ bool StorageManager::ConvertedBackupExists(const QString& name) const
     return !dir.entryList(filters, QDir::Files | QDir::Hidden | QDir::System).isEmpty();
 }
 
-bool StorageManager::RenameStorage(const QString& new_name)
+bool StorageManager::RenameStorage(const QString &new_name)
 {
     if (new_name.isEmpty() || mStorageName.isEmpty())
         return false;
@@ -1217,8 +1222,7 @@ bool StorageManager::RenameStorage(const QString& new_name)
     return true;
 }
 
-bool StorageManager::ConvertToCurrentFormat(const QTableWidget *const table,
-                                            std::shared_ptr<lfsr_rng::Generators> enc,
+bool StorageManager::ConvertToCurrentFormat(const QTableWidget *const table, std::shared_ptr<lfsr_rng::Generators> enc,
                                             std::shared_ptr<lfsr_rng::Generators> dec,
                                             std::shared_ptr<lfsr_rng::Generators> enc_inner,
                                             std::shared_ptr<lfsr_rng::Generators> dec_inner)
@@ -1241,8 +1245,7 @@ bool StorageManager::ConvertToCurrentFormat(const QTableWidget *const table,
 
     // Копия старого файла: страховка от недописанного файла (нет места,
     // обрыв) и возможность ручного отката на прежнюю версию.
-    const QString rollback_path
-        = old_path + QLatin1Char('.') + mVersionLabel + QStringLiteral(".bak");
+    const QString rollback_path = old_path + QLatin1Char('.') + mVersionLabel + QStringLiteral(".bak");
     QFile::remove(rollback_path);
     if (!QFile::copy(source_path, rollback_path)) {
         // Без копии конвертировать нельзя: сбой записи оставит базу без
@@ -1294,7 +1297,8 @@ bool StorageManager::ConvertToCurrentFormat(const QTableWidget *const table,
 
 void StorageManager::SetTmpName(const QString &name)
 {
-    if (!name.isEmpty()) mSetCounter++;
+    if (!name.isEmpty())
+        mSetCounter++;
 
     if (name.isEmpty()) {
         mStorageNameTmp.clear();

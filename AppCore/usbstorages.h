@@ -29,10 +29,7 @@ public:
      * @param data
      * @param parent
      */
-    UsbStorages(std::string_view pin,
-                const QString &token_name,
-                const QByteArray &data,
-                QWidget *parent = nullptr);
+    UsbStorages(std::string_view pin, const QString &token_name, const QByteArray &data, QWidget *parent = nullptr);
     ~UsbStorages();
 
     /**

@@ -1,8 +1,7 @@
 #include "crypto_table_item.h"
 #include "utils.h"
 
-CryptoTableItem::CryptoTableItem(const QString &text)
-    : QTableWidgetItem()
+CryptoTableItem::CryptoTableItem(const QString &text) : QTableWidgetItem()
 {
     // Сразу безопасно записываем текст
     setSecretText(text);
