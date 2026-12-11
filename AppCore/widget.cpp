@@ -39,6 +39,15 @@
     #include <windows.h>
 #elif defined(Q_OS_LINUX) && defined(ALLPASS_HAVE_X11)
     #include <X11/XKBlib.h>
+    // Xlib определяет KeyPress/KeyRelease и другие макросы с теми же именами,
+    // что и элементы QEvent::Type, — из-за этого ломается разбор QEvent::KeyPress.
+    // Убираем макросы сразу после подключения заголовка X11.
+    #undef KeyPress
+    #undef KeyRelease
+    #undef ButtonPress
+    #undef ButtonRelease
+    #undef FocusIn
+    #undef FocusOut
 #endif
 
 static int g_current_password_len;
