@@ -1,0 +1,62 @@
+# Стиль AllPass.
+# Подобран по существующему коду: отступы 4 пробела, скобки функций и типов
+# на новой строке, указатели/ссылки прижаты к имени, CRLF в файлах.
+Language: Cpp
+Standard: c++20
+BasedOnStyle: LLVM
+
+# Отступы
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: Inner
+IndentCaseLabels: false
+IndentPPDirectives: BeforeHash
+ConstructorInitializerIndentWidth: 4
+BreakConstructorInitializers: BeforeColon
+
+# Переносы
+ColumnLimit: 120
+BreakBeforeBinaryOperators: NonAssignment
+AlignAfterOpenBracket: Align
+BinPackArguments: true
+BinPackParameters: true
+
+# Скобки: у функций и типов — на новой строке, у управляющих конструкций — на той же
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterEnum: false
+  AfterFunction: true
+  AfterNamespace: false
+  AfterControlStatement: Never
+  BeforeCatch: false
+  BeforeElse: false
+  BeforeWhile: false
+  IndentBraces: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: true
+
+# Указатели и ссылки — у имени: QString *str, const QString &str
+PointerAlignment: Right
+ReferenceAlignment: Pointer
+
+# Однострочные конструкции
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+
+# Прочее
+SortIncludes: false
+FixNamespaceComments: false
+ReflowComments: false
+SpaceBeforeParens: ControlStatements
+SpaceBeforeRangeBasedForLoopColon: true
+LineEnding: DeriveCRLF
