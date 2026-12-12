@@ -7,26 +7,26 @@
 #include "constants.h"
 #include "key.h"
 #include "lfsr_compat.h"
+#include "secure_buffer.h"
 #include "stream_cipher.h"
 #include "worker.h"
 #include <array>
+#include <vector>
 
 struct PasswordBuffer
 {
-    QVector<lfsr8::u64> mPasswords;
+    using Pool = std::vector<lfsr8::u64, security::ZeroingAllocator<lfsr8::u64>>;
+
+    Pool mPasswords;
     mutable QMutex mMutex;
 
     ~PasswordBuffer()
     {
         // Пул неиспользованных паролей — это готовая энтропия для генератора.
-        // Затираем всё, что осталось к моменту выхода.
+        // ZeroingAllocator затирает весь выделенный блок при освобождении,
+        // включая capacity(), а не только текущий size().
         QMutexLocker locker(&mMutex);
-        if (!mPasswords.isEmpty()) {
-            utils::erase_raw_bytes(mPasswords.data(),
-                                   static_cast<size_t>(mPasswords.size())
-                                       * sizeof(lfsr8::u64));
-        }
-        QVector<lfsr8::u64>().swap(mPasswords);
+        Pool{}.swap(mPasswords);
     }
 };
 
@@ -69,6 +69,22 @@ struct PinCode
                 output[i] = '0'; // Дефолтное значение, если ячейка пуста
             }
         }
+    }
+
+    /// PIN в виде ASCII-цифр в защищённом контейнере.
+    /// Промежуточный массив на стеке затирается сразу после копирования.
+    security::SecureByteArray to_secure_bytes() const
+    {
+        std::array<char, constants::pin_code_len> raw{};
+        for (int i = 0; i < constants::pin_code_len; ++i) {
+            raw[i] = (mPinCode.at(i) >= 0 && mPinCode.at(i) <= 9)
+                         ? static_cast<char>('0' + mPinCode.at(i))
+                         : '0'; // Дефолтное значение, если ячейка пуста
+        }
+        security::SecureByteArray output(
+            QByteArrayView(raw.data(), static_cast<qsizetype>(raw.size())));
+        utils::erase_raw_bytes(raw.data(), raw.size());
+        return output;
     }
 };
 

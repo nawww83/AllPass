@@ -1,5 +1,6 @@
 #include "constants.h"
 #include "utils_global.h"
+#include "version.h"
 #include "widget.h"
 
 #include <QApplication>
@@ -42,7 +43,7 @@ int main(int argc, char *argv[])
     QApplication a(argc, argv);
 
     // Версия ПО совпадает с меткой формата хранилища (см. utils/constants.h).
-    QApplication::setApplicationVersion(QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX));
+    QApplication::setApplicationVersion(version::current_label());
 
     // Иконка приложения. Под каждый размер подставляется отдельный файл: мелкие
     // размеры нарисованы с утолщёнными деталями, иначе в заголовке окна и в
@@ -85,7 +86,7 @@ int main(int argc, char *argv[])
     // Ввод ПИН-кода осуществляется через диалоговое окно MyDialog.
     // Это исключает утечку ПИН-кода через историю терминала и системные утилиты типа ps/procfs.
     if (pin.length() == 0) {
-        const QString current_version = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
+        const QString current_version = version::current_label();
         MyDialog<constants::pin_code_len> dialog{QString::fromUtf8("Введите PIN-код (%1)").arg(current_version)};
 
         const int result = dialog.exec();

@@ -1,6 +1,16 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(AllPass VERSION 4.01 LANGUAGES CXX)
+# Версия приложения берётся из utils/constants.h (G_VERSION_LABEL) — единый
+# источник. При выпуске новой версии достаточно поменять метку там.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/utils/constants.h" ALLPASS_CONSTANTS_H)
+string(REGEX MATCH "G_VERSION_LABEL[ \t]*=[ \t]*\"#v([0-9]+)\\.([0-9]+)\""
+       ALLPASS_VERSION_MATCH "${ALLPASS_CONSTANTS_H}")
+if(NOT ALLPASS_VERSION_MATCH)
+    message(FATAL_ERROR "Не удалось прочитать G_VERSION_LABEL из utils/constants.h")
+endif()
+set(ALLPASS_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+
+project(AllPass VERSION ${ALLPASS_VERSION} LANGUAGES CXX)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -94,6 +104,8 @@ set(COMMON_SRC
     ${UTILS_DIR}/stream_cipher.h
     ${UTILS_DIR}/utils.h
     ${UTILS_DIR}/utils_global.h
+    ${UTILS_DIR}/version.h
+    ${UTILS_DIR}/secure_buffer.h
     ${UTILS_DIR}/global_data.h
     ${LFSR_DIR}/lfsr.h
     ${LFSR_DIR}/lfsr_hash.h
@@ -147,7 +159,7 @@ else()
 endif()
 
 # Версия приложения и метки формата хранилища задаются в utils/constants.h
-# (G_VERSION_LABEL); project(... VERSION ...) выше должен совпадать с ней.
+# (G_VERSION_LABEL); project(... VERSION ...) выше читается оттуда автоматически.
 
 target_link_libraries(AllPass PRIVATE
     Qt${QT_VERSION_MAJOR}::Widgets

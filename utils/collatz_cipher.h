@@ -1,11 +1,13 @@
 #pragma once
 
 #include <QByteArray>
+#include <QByteArrayView>
 #include <QCryptographicHash>
 #include <QString>
 #include "utils.h"
 #include <cstdint>
 #include <cstring> // std::memcpy
+#include <utility>
 #include <vector>
 
 class CollatzCipher256
@@ -166,6 +168,14 @@ public:
         utils::erase_bytes(data);
 
         return QString::fromUtf8(ciphertext.toBase64());
+    }
+
+    /// Перегрузка для защищённых контейнеров: копия живёт только на время
+    /// вызова и затирается внутри основной реализации.
+    static QString encrypt(QByteArrayView data, const QByteArray &key)
+    {
+        QByteArray work(data.constData(), data.size());
+        return encrypt(std::move(work), key);
     }
 
     static QByteArray decrypt(const QString &b64Ciphertext, const QByteArray &key)

@@ -4,6 +4,7 @@
 #include "global_data.h"
 #include "utils.h"
 #include "utils_global.h"
+#include "version.h"
 
 #ifdef __unix__
     #undef OS_Windows
@@ -21,15 +22,12 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
-#include <QSet>
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     #include <QStringEncoder>
 #endif
 
 #include <random> // std::random_device
-
-Q_GLOBAL_STATIC(QSet<QString>, g_supported_as_version_1);
 
 // Каталог хранилища: всегда рядом с исполняемым файлом, а не в текущем
 // каталоге процесса. Иначе при запуске из IDE (CWD = каталог сборки) база
@@ -416,14 +414,10 @@ static bool decode_crc(const QByteArray &data, const QByteArray &received_crc)
 
 StorageManager::StorageManager()
 {
-    // Версии, которые умеет читать эта сборка. Новые версии ПО добавлять
-    // сюда, старые — не удалять: иначе ранее созданные базы перестанут
-    // открываться. v4.00 и v4.01 — один формат (разные версии ПО).
-    *g_supported_as_version_1 =
-        QSet{QString("v3.00"), QString("v3.01"), QString("v3.02"), QString("v4.00"), QString("v4.01")};
-
-    // Новые хранилища создаются в актуальном формате.
-    mVersionLabel = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
+    // Совместимые версии определяются правилами в utils/version.h:
+    // v3.00/v3.01/v3.02 — старые форматы, любой v4.* — текущий.
+    // Новые базы создаются в актуальном формате.
+    mVersionLabel = version::current_label();
     mHashMode = HashMode::V4;
 }
 
@@ -702,7 +696,7 @@ bool StorageManager::SaveToStorage(const QTableWidget *const ro_table, bool save
         // иначе файл перестал бы читаться.
         QString version_to_write = mVersionLabel;
         if (mHashMode == HashMode::V4 || version_to_write.isEmpty()) {
-            version_to_write = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
+            version_to_write = version::current_label();
             mVersionLabel = version_to_write;
         }
         encoded_data_bytes.append(version_to_write.toUtf8());
@@ -825,10 +819,10 @@ Loading_Errors StorageManager::LoadFromStorage(QTableWidget *const wr_table, Fil
         utils::erase_bytes(raw_data);
 
         // 4. Проверка поддержки формата
-        if (g_supported_as_version_1->contains(read_version)) {
+        if (version::is_supported_label(read_version)) {
             // Версия файла — авторитетный источник режима хэширования:
             // v3.00/v3.01 используют прежний (legacy) хэш, v3.02 — исправленный,
-            // v4.00/v4.01 — новый движок.
+            // v4.* — новый движок.
             mHashMode = utils_global::hash_mode_from_label(read_version);
             mVersionLabel = read_version;
 
@@ -1124,7 +1118,7 @@ void StorageManager::SetName(const QString &name)
         mStorageNameBackUp.clear();
         // Сбрасываем режим: следующее хранилище будет создано в актуальном формате.
         mHashMode = HashMode::V4;
-        mVersionLabel = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
+        mVersionLabel = version::current_label();
         return;
     }
 
@@ -1280,7 +1274,7 @@ bool StorageManager::ConvertToCurrentFormat(const QTableWidget *const table, std
     // Переключаемся на актуальный формат: новые ключи и метка текущей версии.
     // Имя файла сменится отдельно (RenameStorage) после успешной записи.
     mHashMode = HashMode::V4;
-    mVersionLabel = QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
+    mVersionLabel = version::current_label();
     mEnc.gamma_gen = std::move(enc);
     mDec.gamma_gen = std::move(dec);
     mEncInner.gamma_gen = std::move(enc_inner);

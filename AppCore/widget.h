@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "global_data.h"
+#include "secure_buffer.h"
 #include "utils.h"
 
 QT_BEGIN_NAMESPACE
@@ -69,9 +70,9 @@ private slots:
 
     void update_master_phrase();
 
-    // Показывает диалог ввода мастер-фразы. Пустой QByteArray — пользователь отменил.
+    // Показывает диалог ввода мастер-фразы. Пустой буфер — пользователь отменил.
     // repeat_only == true — повторный ввод для подтверждения нового хранилища.
-    QByteArray ask_master_phrase(bool repeat_only = false);
+    security::SecureByteArray ask_master_phrase(bool repeat_only = false);
 
     void set_master_key();
 
@@ -308,13 +309,11 @@ public:
     }
 
     // Возвращает фразу в UTF-8 и сразу очищает поле.
-    QByteArray take_phrase()
+    security::SecureByteArray take_phrase()
     {
         QString phrase = m_edit->text();
-        QByteArray bytes = phrase.toUtf8();
-        utils::erase_string(phrase);
         m_edit->clear();
-        return bytes;
+        return security::SecureByteArray::takeFrom(phrase);
     }
 
 private slots:

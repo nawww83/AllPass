@@ -8,22 +8,21 @@
 #include "constants.h"
 #include "global_data.h"
 #include "utils.h"
+#include "version.h"
 
 namespace utils_global {
 
 using namespace utils;
 
 /// Известна ли метка версии (иначе хвост файла повреждён/не распознан).
-/// v4.00 и v4.01 — один и тот же формат, отличаются только версией ПО.
+/// Правила совместимости собраны в utils/version.h.
 inline bool is_known_version_label(const QString &label)
 {
-    return label == QStringLiteral("v3.00") || label == QStringLiteral("v3.01")
-           || label == QStringLiteral("v3.02") || label == QStringLiteral("v4.00")
-           || label == QStringLiteral("v4.01");
+    return version::is_supported_label(label);
 }
 
 /// Режим хэширования по метке версии в хвосте файла.
-/// v4.00 и v4.01 — один и тот же формат (разные версии ПО).
+/// v4.* — один и тот же формат (разные версии ПО).
 /// Неизвестная/пустая метка трактуется как актуальный формат.
 inline HashMode hash_mode_from_label(const QString &label)
 {
@@ -44,7 +43,7 @@ inline QString version_label_for_mode(HashMode mode)
         return QStringLiteral("v3.02");
     case HashMode::V4:
     default:
-        return QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
+        return version::current_label();
     }
 }
 
@@ -60,30 +59,28 @@ inline void set_global_pin(const PinCode &pin)
                                                      global_session_salt.size() / sizeof(quint32));
     }
 
-    // Создаем локальный QByteArray для ASCII-символов
-    QByteArray rawPinBytes;
-    pin.to_numeric_bytes(rawPinBytes); // Заполняем его символами '0'..'9'
+    // Создаем защищённый буфер для ASCII-символов
+    security::SecureByteArray rawPinBytes = pin.to_secure_bytes(); // '0'..'9'
 
     // Хэшируем для верификации
     QCryptographicHash hasher(QCryptographicHash::Sha256);
-    hasher.addData(rawPinBytes);
+    hasher.addData(rawPinBytes.view());
     hasher.addData(global_session_salt);
     hashed_pin_verify = hasher.result();
 
     // Шифруем тело ПИН-кода для хранения в RAM
-    QString encryptedB64 = CollatzCipher256::encrypt(rawPinBytes, global_session_salt);
+    QString encryptedB64 = CollatzCipher256::encrypt(rawPinBytes.view(), global_session_salt);
     encrypted_raw_pin = encryptedB64.toUtf8();
 
-    // Теперь мы можем честно затереть эти буферы
-    utils::erase_bytes(rawPinBytes);
+    // rawPinBytes затирается своим деструктором; строку очищаем явно.
     utils::erase_string(encryptedB64);
 }
 
-inline QByteArray get_global_pin_decrypted()
+inline security::SecureByteArray get_global_pin_decrypted()
 {
     using namespace password;
     if (encrypted_raw_pin.isEmpty() || global_session_salt.isEmpty()) {
-        return QByteArray();
+        return security::SecureByteArray();
     }
 
     // Расшифровываем ПИН-код сеансовой солью на долю секунды
@@ -91,8 +88,9 @@ inline QByteArray get_global_pin_decrypted()
     QByteArray decryptedPin = CollatzCipher256::decrypt(encryptedB64, global_session_salt);
     utils::erase_string(encryptedB64);
 
-    // Возвращаем сырые байты (вызывающий код обязан очистить их после использования!)
-    return decryptedPin;
+    // takeFrom затирает исходный QByteArray и переносит данные в контейнер,
+    // который очищается автоматически.
+    return security::SecureByteArray::takeFrom(decryptedPin);
 }
 
 inline void back_up_pin()
@@ -142,18 +140,16 @@ inline bool check_pin(const PinCode &pin)
     if (hashed_pin_verify.isEmpty() || global_session_salt.isEmpty())
         return false;
 
-    // 1. Заполняем временный буфер символами
-    QByteArray rawPinBytes;
-    pin.to_numeric_bytes(rawPinBytes);
+    // 1. Заполняем защищённый буфер символами
+    security::SecureByteArray rawPinBytes = pin.to_secure_bytes();
 
     // 2. Считаем хэш проверяемого ПИНа
     QCryptographicHash hasher(QCryptographicHash::Sha256);
-    hasher.addData(rawPinBytes);
+    hasher.addData(rawPinBytes.view());
     hasher.addData(global_session_salt);
     QByteArray calculated_hash = hasher.result();
 
-    // 3. Сразу же уничтожаем открытые символы ПИНа в RAM
-    utils::erase_bytes(rawPinBytes);
+    // 3. Открытые символы ПИНа затираются деструктором rawPinBytes.
 
     // 4. Побайтовое constant-time сравнение хэшей...
     if (calculated_hash.size() != hashed_pin_verify.size()) {
@@ -201,37 +197,34 @@ inline void fill_buffer_from_pin(uint8_t (&buffer)[64])
     std::memset(buffer, 0, sizeof(buffer));
 
     // 2. Безопасно расшифровываем оригинальный ПИН-код из сеансового хранилища
-    QByteArray decryptedPinBytes = get_global_pin_decrypted();
+    security::SecureByteArray decryptedPinBytes = get_global_pin_decrypted();
 
     if (decryptedPinBytes.isEmpty()) {
         return; // Если ПИН не задан, выходим (буфер останется заполнен нулями)
     }
 
     // 3. Копируем ПИН-код в ваш массив (буфер)
-    // Так как размер буфера 64 байта, а ПИН-код намного короче, используем безопасный размер
-    std::size_t bytesToCopy = std::min(static_cast<std::size_t>(decryptedPinBytes.size()),
-                                       sizeof(buffer));
-    std::memcpy(buffer, decryptedPinBytes.constData(), bytesToCopy);
+    std::size_t bytesToCopy = std::min(decryptedPinBytes.size(), sizeof(buffer));
+    std::memcpy(buffer, decryptedPinBytes.view().data(), bytesToCopy);
 
-    // 4. Немедленно уничтожаем временную сырую копию ПИН-кода в оперативной памяти
-    utils::erase_bytes(decryptedPinBytes);
+    // 4. Временная сырая копия ПИН-кода затирается деструктором.
 }
 
-inline lfsr_hash_v3::salt pin_to_salt_v3(const QByteArray &inputSalt)
+inline lfsr_hash_v3::salt pin_to_salt_v3(QByteArrayView inputSalt)
 {
     // 1. Инициализируем пустую структуру соли по умолчанию
     lfsr_hash_v3::salt result;
     std::memset(&result, 0, sizeof(result));
 
     // 2. Безопасно расшифровываем оригинальный ПИН-код из сеансового хранилища
-    QByteArray decryptedPinBytes = get_global_pin_decrypted();
+    security::SecureByteArray decryptedPinBytes = get_global_pin_decrypted();
     if (decryptedPinBytes.isEmpty()) {
         return result;
     }
 
     // 3. Вычисляем хэш от ПИН-кода и переданной входной соли
     QCryptographicHash hasher(QCryptographicHash::Sha256);
-    hasher.addData(decryptedPinBytes);
+    hasher.addData(decryptedPinBytes.view());
     hasher.addData(inputSalt);
     QByteArray hashRes = hasher.result();
 
@@ -239,34 +232,32 @@ inline lfsr_hash_v3::salt pin_to_salt_v3(const QByteArray &inputSalt)
     std::size_t bytesToCopy = std::min(static_cast<std::size_t>(hashRes.size()), sizeof(result));
     std::memcpy(&result, hashRes.constData(), bytesToCopy);
 
-    // 5. Немедленно уничтожаем временную сырую копию ПИН-кода и хэша в RAM
-    utils::erase_bytes(decryptedPinBytes);
+    // 5. Временная копия ПИН-кода затирается деструктором; хэш — вручную.
     utils::erase_bytes(hashRes);
 
     return result;
 }
 
-inline lfsr_hash::salt pin_to_salt_v4(const QByteArray &inputSalt)
+inline lfsr_hash::salt pin_to_salt_v4(QByteArrayView inputSalt)
 {
     // Та же производная, что и в v3, но показатель степени приводится к
     // инъективному виду: в v4 add_salt не нормализует q.
     lfsr_hash::salt result;
     std::memset(&result, 0, sizeof(result));
 
-    QByteArray decryptedPinBytes = get_global_pin_decrypted();
+    security::SecureByteArray decryptedPinBytes = get_global_pin_decrypted();
     if (decryptedPinBytes.isEmpty()) {
         return lfsr_hash::normalize_salt(result);
     }
 
     QCryptographicHash hasher(QCryptographicHash::Sha256);
-    hasher.addData(decryptedPinBytes);
+    hasher.addData(decryptedPinBytes.view());
     hasher.addData(inputSalt);
     QByteArray hashRes = hasher.result();
 
     std::size_t bytesToCopy = std::min(static_cast<std::size_t>(hashRes.size()), sizeof(result));
     std::memcpy(&result, hashRes.constData(), bytesToCopy);
 
-    utils::erase_bytes(decryptedPinBytes);
     utils::erase_bytes(hashRes);
 
     return lfsr_hash::normalize_salt(result);
@@ -281,7 +272,7 @@ struct gen_traits<lfsr_hash::gens>
 {
     using salt = lfsr_hash::salt;
 
-    static salt pin_salt(const QByteArray &inputSalt)
+    static salt pin_salt(QByteArrayView inputSalt)
     {
         return pin_to_salt_v4(inputSalt);
     }
@@ -302,7 +293,7 @@ struct gen_traits<lfsr_hash_v3::gens>
 {
     using salt = lfsr_hash_v3::salt;
 
-    static salt pin_salt(const QByteArray &inputSalt)
+    static salt pin_salt(QByteArrayView inputSalt)
     {
         return pin_to_salt_v3(inputSalt);
     }
@@ -321,7 +312,7 @@ struct gen_traits<lfsr_hash_v3::gens>
 };
 
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> pin_to_hash_impl(const QByteArray &inner_salt, Gens &gen)
+inline std::pair<uint64_t, uint64_t> pin_to_hash_impl(QByteArrayView inner_salt, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     constexpr size_t blockSize = 64;
@@ -333,7 +324,7 @@ inline std::pair<uint64_t, uint64_t> pin_to_hash_impl(const QByteArray &inner_sa
     return {hash.first, hash.second};
 }
 
-inline lfsr_hash::u128 pin_to_hash(const QByteArray &inner_salt, HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 pin_to_hash(QByteArrayView inner_salt, HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4)
         return pin_to_hash_impl(inner_salt, password::hash_gen);
@@ -382,7 +373,7 @@ inline lfsr_hash::u128 hash_blocks(QByteArray &bytes, size_t blockSize,
 }
 
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(const QByteArray &textBytes,
+inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(QByteArrayView textBytes,
                                                                uint seed, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
@@ -392,7 +383,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(const QByteArray
     auto hash = pin_to_hash_impl(textBytes, gen);
     constexpr size_t blockSize = 64;
     {
-        const int old_size = textBytes.size();
+        const int old_size = static_cast<int>(textBytes.size());
         const int size_with_seed = old_size + static_cast<int>(sizeof(uint));
 
         const int res = (size_with_seed + 1) % blockSize;
@@ -401,7 +392,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(const QByteArray
 
         QByteArray bytes;
         bytes.fill('\0', final_size);
-        std::memcpy(bytes.data(), textBytes.constData(), old_size);
+        std::memcpy(bytes.data(), textBytes.data(), old_size);
 
         // Вшиваем сид сразу по нужному смещению
         char *data_ptr = bytes.data() + old_size;
@@ -434,7 +425,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(const QByteArray
     return hash;
 }
 
-inline lfsr_hash::u128 gen_hash_for_pass_gen(const QByteArray &textBytes, uint seed,
+inline lfsr_hash::u128 gen_hash_for_pass_gen(QByteArrayView textBytes, uint seed,
                                               HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
@@ -446,14 +437,14 @@ inline lfsr_hash::u128 gen_hash_for_pass_gen(const QByteArray &textBytes, uint s
 }
 
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(const QByteArray &textBytes,
+inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(QByteArrayView textBytes,
                                                               Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
     constexpr size_t blockSize = 72;
 
-    const int old_size = textBytes.size();
+    const int old_size = static_cast<int>(textBytes.size());
 
     // 1. Рассчитываем итоговый размер с паддингом ISO/IEC 9797-1 заранее
     const int res = (old_size + 1) % blockSize;
@@ -465,7 +456,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(const QByteArray 
     bytes.fill('\0', final_size);
 
     // 3. Копируем мастер-фразу в начало буфера (без realloc!)
-    std::memcpy(bytes.data(), textBytes.constData(), old_size);
+    std::memcpy(bytes.data(), textBytes.data(), old_size);
 
     // 4. Считаем промежуточный хэш от исходных данных (до паддинга)
     // Чтобы pin_to_hash не вызвал realloc внутри, передаем ему textBytes
@@ -494,7 +485,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(const QByteArray 
     return hash_fs;
 }
 
-inline lfsr_hash::u128 gen_hash_for_storage(const QByteArray &textBytes,
+inline lfsr_hash::u128 gen_hash_for_storage(QByteArrayView textBytes,
                                             HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
@@ -506,21 +497,21 @@ inline lfsr_hash::u128 gen_hash_for_storage(const QByteArray &textBytes,
 }
 
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> gen_hash_for_encryption_impl(const QByteArray &textBytes,
+inline std::pair<uint64_t, uint64_t> gen_hash_for_encryption_impl(QByteArrayView textBytes,
                                                                  Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
     constexpr size_t blockSize = 128;
 
-    const int old_size = textBytes.size();
+    const int old_size = static_cast<int>(textBytes.size());
     const int res = (old_size + 1) % blockSize;
     const int padding_needed = 1 + (res != 0 ? blockSize - res : 0);
     const int final_size = old_size + padding_needed;
 
     QByteArray bytes;
     bytes.fill('\0', final_size);
-    std::memcpy(bytes.data(), textBytes.constData(), old_size);
+    std::memcpy(bytes.data(), textBytes.data(), old_size);
 
     auto hash_enc = pin_to_hash_impl(textBytes, gen);
 
@@ -548,7 +539,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_encryption_impl(const QByteArr
     return hash_enc;
 }
 
-inline lfsr_hash::u128 gen_hash_for_encryption(const QByteArray &textBytes,
+inline lfsr_hash::u128 gen_hash_for_encryption(QByteArrayView textBytes,
                                                HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
@@ -561,20 +552,20 @@ inline lfsr_hash::u128 gen_hash_for_encryption(const QByteArray &textBytes,
 
 template <typename Gens>
 inline std::pair<uint64_t, uint64_t> gen_hash_for_inner_encryption_impl(
-    const QByteArray &textBytes, Gens &gen)
+    QByteArrayView textBytes, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
     constexpr size_t blockSize = 96;
 
-    const int old_size = textBytes.size();
+    const int old_size = static_cast<int>(textBytes.size());
     const int res = (old_size + 1) % blockSize;
     const int padding_needed = 1 + (res != 0 ? blockSize - res : 0);
     const int final_size = old_size + padding_needed;
 
     QByteArray bytes;
     bytes.fill('\0', final_size);
-    std::memcpy(bytes.data(), textBytes.constData(), old_size);
+    std::memcpy(bytes.data(), textBytes.data(), old_size);
 
     auto hash_enc = pin_to_hash_impl(textBytes, gen);
 
@@ -601,7 +592,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_inner_encryption_impl(
     return hash_enc;
 }
 
-inline lfsr_hash::u128 gen_hash_for_inner_encryption(const QByteArray &textBytes,
+inline lfsr_hash::u128 gen_hash_for_inner_encryption(QByteArrayView textBytes,
                                                      HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
@@ -622,14 +613,20 @@ inline void request_passwords(QFutureWatcher<QVector<lfsr8::u64>> &watcher, int 
     {
         QMutexLocker locker(&pswd_buff->mMutex);
         // Перед записью нового пула, если старый буфер не пуст,
-        // принудительно затираем его остатки через volatile
-        if (!pswd_buff->mPasswords.isEmpty()) {
-            volatile lfsr8::u64 *data_ptr = reinterpret_cast<volatile lfsr8::u64 *>(
-                pswd_buff->mPasswords.data());
-            std::fill_n(data_ptr, pswd_buff->mPasswords.size(), 0);
+        // принудительно затираем его остатки.
+        if (!pswd_buff->mPasswords.empty()) {
+            security::secureWipe(pswd_buff->mPasswords.data(),
+                                 pswd_buff->mPasswords.size() * sizeof(lfsr8::u64));
         }
         QVector<lfsr8::u64> fresh_passwords = watcher.result();
-        pswd_buff->mPasswords = std::move(fresh_passwords);
+        pswd_buff->mPasswords.assign(fresh_passwords.cbegin(), fresh_passwords.cend());
+
+        // Qt-копия из future больше не нужна — затираем её.
+        utils::erase_raw_bytes(fresh_passwords.data(),
+                               static_cast<size_t>(fresh_passwords.size())
+                                   * sizeof(lfsr8::u64));
+        fresh_passwords.clear();
+        fresh_passwords.squeeze();
     }
     watcher.setFuture(QFuture<QVector<lfsr8::u64>>());
     qDebug() << "Passwords were requested.";
@@ -643,22 +640,18 @@ inline QString try_to_get_password(int len, int level)
     if (len <= 0)
         return QString();
 
-    QByteArray pswd_buffer;
-    pswd_buffer.reserve(len + 16);
+    security::SecureByteArray pswd_buffer(static_cast<std::size_t>(len) + 16);
 
-    while (pswd_buffer.size() < len) {
+    while (pswd_buffer.size() < static_cast<std::size_t>(len)) {
         if (buffer->mPasswords.empty()) {
-            utils::erase_bytes(pswd_buffer);
             return QString();
         }
 
-        lfsr8::u64 raw64 = buffer->mPasswords.last();
+        lfsr8::u64 raw64 = buffer->mPasswords.back();
 
         // Зануляем ячейку в векторе
-        volatile lfsr8::u64 *cell_ptr = reinterpret_cast<volatile lfsr8::u64 *>(
-            &buffer->mPasswords.last());
-        *cell_ptr = 0;
-        buffer->mPasswords.removeLast();
+        security::secureWipe(&buffer->mPasswords.back(), sizeof(lfsr8::u64));
+        buffer->mPasswords.pop_back();
 
         uint32_t high = static_cast<uint32_t>(raw64 >> 32);
         uint32_t low = static_cast<uint32_t>(raw64 & 0xFFFFFFFF);
@@ -669,9 +662,9 @@ inline QString try_to_get_password(int len, int level)
         QByteArray chunk_high = (level == 0) ? encode_u32_simple_level(high)
                                              : encode_u32_hard_level(high);
 
-        pswd_buffer.append(chunk_low);
-        if (pswd_buffer.size() < len) {
-            pswd_buffer.append(chunk_high);
+        pswd_buffer.append(QByteArrayView(chunk_low));
+        if (pswd_buffer.size() < static_cast<std::size_t>(len)) {
+            pswd_buffer.append(QByteArrayView(chunk_high));
         }
 
         // ГАРАНТИРОВАННО уничтожаем временные чанки сразу после использования!
@@ -684,27 +677,18 @@ inline QString try_to_get_password(int len, int level)
         utils::erase_raw_bytes(reinterpret_cast<uint8_t *>(&low), sizeof(low));
     }
 
-    if (pswd_buffer.size() > len) {
-        // resize() только уменьшит size, но не сотрёт отброшенные байты.
-        // Поэтому сначала затираем хвост, и лишь потом обрезаем.
-        utils::erase_bytes_tail(pswd_buffer, len);
+    if (pswd_buffer.size() > static_cast<std::size_t>(len)) {
+        // Затираем отброшенный хвост, и лишь потом обрезаем.
+        pswd_buffer.truncate(static_cast<std::size_t>(len));
     }
 
     // Создаем строку Qt в самый последний момент
-    QString final_password = QString::fromUtf8(pswd_buffer);
+    QString final_password = QString::fromUtf8(pswd_buffer.view());
 
-    // Уничтожаем сборочный буфер
-    utils::erase_bytes(pswd_buffer);
-
-    // Глубокая очистка "хвоста" внутренней памяти вектора паролей, если он стал пуст
+    // Глубокая очистка пула, если он опустел: ZeroingAllocator затрёт
+    // весь выделенный блок (capacity) при освобождении.
     if (buffer->mPasswords.empty()) {
-        int old_capacity = buffer->mPasswords.capacity();
-        volatile lfsr8::u64 *raw_data = reinterpret_cast<volatile lfsr8::u64 *>(
-            buffer->mPasswords.data());
-        std::fill_n(raw_data, old_capacity, 0);
-
-        // Сбрасываем capacity в 0 через swap
-        QVector<lfsr8::u64>().swap(buffer->mPasswords);
+        PasswordBuffer::Pool{}.swap(buffer->mPasswords);
     }
 
     return final_password;

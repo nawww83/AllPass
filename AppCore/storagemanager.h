@@ -80,7 +80,7 @@ public:
 
     void SetName(const QString &name);
 
-    // Режим хэширования текущего хранилища: v4.01/v4.00 (актуальный формат) либо один из
+    // Режим хэширования текущего хранилища: любой v4.* (актуальный формат) либо один из
     // совместимых v3-режимов (v3.02 fixed, v3.00/v3.01 legacy).
     void SetHashMode(HashMode mode);
     HashMode GetHashMode() const;

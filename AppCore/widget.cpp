@@ -33,6 +33,7 @@
 #include "storagemanager.h"
 #include "usbstorages.h"
 #include "utils_global.h"
+#include "version.h"
 
 #ifdef Q_OS_WIN
     #define WIN32_LEAN_AND_MEAN
@@ -566,7 +567,7 @@ Widget::Widget(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     ui->setupUi(this);
     QString app_title = QString::fromUtf8("AllPass 128-bit ");
     // Версия ПО; она же — метка формата в файле хранилища.
-    app_title.append(QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX));
+    app_title.append(version::current_label());
     app_title.append(QString::fromUtf8(" - Менеджер паролей"));
     this->setWindowTitle(app_title);
 
@@ -622,11 +623,10 @@ Widget::Widget(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
 
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     auto decryptedPinBytes = utils_global::get_global_pin_decrypted();
-    std::string_view pinView(decryptedPinBytes.constData(), decryptedPinBytes.size());
+    std::string_view pinView(decryptedPinBytes.constData(), static_cast<size_t>(decryptedPinBytes.size()));
 
     UsbStorages usb_storages{pinView};
     *g_usb_hashes = usb_storages.tryToReadKey();
-    utils::erase_bytes(decryptedPinBytes);
     if (!g_usb_hashes->isEmpty()) {
         g_use_usb_token = true;
         update_master_phrase();
@@ -1124,7 +1124,7 @@ void Widget::finish_master_key()
         if (!storage_name.isEmpty()) {
             QString status = QString::fromUtf8(" Активное хранилище: %1").arg(storage_name);
             // Версия в хвосте файла: видна всегда (у старой базы до конвертации
-            // будет v3.00/v3.01/v3.02, после — текущая, v4.01).
+            // будет v3.00/v3.01/v3.02, после — текущая).
             const QString version = storage_manager->VersionLabel();
             if (!version.isEmpty()) {
                 status += QString::fromUtf8(" · %1").arg(version);
@@ -1163,17 +1163,17 @@ void Widget::finish_password_generator()
     }
 }
 
-QByteArray Widget::ask_master_phrase(bool repeat_only)
+security::SecureByteArray Widget::ask_master_phrase(bool repeat_only)
 {
     MasterPhraseDialog dialog(repeat_only, this);
     if (dialog.exec() != QDialog::Accepted)
-        return QByteArray();
+        return security::SecureByteArray();
     return dialog.take_phrase();
 }
 
 void Widget::update_master_phrase()
 {
-    QByteArray textBytes; // Сырые UTF-8 байты мастер-фразы
+    security::SecureByteArray textBytes; // Сырые UTF-8 байты мастер-фразы
     QString storage_name; // Имя хранилища, выведенное из фразы (без USB-ключа)
     // Режим хэширования, с которым будет открыто (или создано) хранилище.
     HashMode hash_mode = HashMode::V4;
@@ -1204,10 +1204,10 @@ void Widget::update_master_phrase()
         }
 
         // Имя хранилища — детерминированная функция мастер-фразы и режима
-        // хэширования. Проверяем три варианта: актуальный v4 (v4.00/v4.01),
-        // исправленный v3.02 и старый v3.00/v3.01. Первым ищем текущий формат.
+        // хэширования. Проверяем три варианта: актуальный v4 (любая минорная
+        // версия), исправленный v3.02 и старый v3.00/v3.01. Первым ищем текущий формат.
         const auto make_name = [&textBytes](HashMode mode) {
-            auto hash = utils_global::gen_hash_for_storage(textBytes, mode);
+            auto hash = utils_global::gen_hash_for_storage(textBytes.view(), mode);
             QString name = utils_global::generate_storage_name(hash, mode);
             utils::clear_lfsr_hash(hash);
             return name;
@@ -1251,8 +1251,8 @@ void Widget::update_master_phrase()
             if (hash_mode != HashMode::V4) {
                 // Пока байты фразы ещё в памяти, готовим ключи v4 для
                 // автоконвертации при загрузке.
-                mConversionEnc = utils_global::gen_hash_for_encryption(textBytes, HashMode::V4);
-                mConversionInner = utils_global::gen_hash_for_inner_encryption(textBytes, HashMode::V4);
+                mConversionEnc = utils_global::gen_hash_for_encryption(textBytes.view(), HashMode::V4);
+                mConversionInner = utils_global::gen_hash_for_inner_encryption(textBytes.view(), HashMode::V4);
                 mConversionPending = true;
             }
         } else {
@@ -1262,26 +1262,21 @@ void Widget::update_master_phrase()
 
             // Просим повторить фразу, чтобы исключить опечатку
             // (иначе опечатка молча создаёт новую пустую базу).
-            QByteArray confirmation = ask_master_phrase(true);
+            security::SecureByteArray confirmation = ask_master_phrase(true);
 
             if (confirmation.isEmpty()) {
-                utils::erase_bytes(textBytes);
                 emit master_phrase_discarded();
                 QTimer::singleShot(0, this, [this]() { close(); });
                 return;
             }
 
-            if (confirmation != textBytes) {
-                utils::erase_bytes(confirmation);
-                utils::erase_bytes(textBytes);
+            if (!confirmation.equals(textBytes.view())) {
                 critical_message_box(QString::fromUtf8("Фразы не совпадают"),
                                      QString::fromUtf8("Мастер-фраза введена по-разному. "
                                                        "Попробуйте ещё раз."));
                 QTimer::singleShot(0, this, [this]() { update_master_phrase(); });
                 return;
             }
-
-            utils::erase_bytes(confirmation);
         }
     }
     // Структура для возврата трех хэшей одновременно
@@ -1390,7 +1385,7 @@ void Widget::update_master_phrase()
 
     storage_manager->BeforeUpdate();
     {
-        lfsr_hash::u128 hash = utils_global::gen_hash_for_pass_gen(textBytes, std::random_device{}(),
+        lfsr_hash::u128 hash = utils_global::gen_hash_for_pass_gen(textBytes.view(), std::random_device{}(),
                                                                    hash_mode); // каждый раз разный
         utils_global::fill_key_by_hash128(hash);
         utils::clear_lfsr_hash(hash);
@@ -1465,16 +1460,16 @@ void Widget::update_master_phrase()
         storage_manager->SetTmpName(storage_name);
     }
     {
-        lfsr_hash::u128 hash_enc = g_use_usb_token
-                                       ? result.encryption
-                                       : utils_global::gen_hash_for_encryption(textBytes, hash_mode); // на usb-токен
+        lfsr_hash::u128 hash_enc =
+            g_use_usb_token ? result.encryption
+                            : utils_global::gen_hash_for_encryption(textBytes.view(), hash_mode); // на usb-токен
         lfsr_rng::STATE state = utils::fill_state_by_hash(hash_enc);
         watcher_seed_enc_gen.setFuture(password::worker->seed(state));
         watcher_seed_dec_gen.setFuture(password::worker->seed(state));
 
         lfsr_hash::u128 hash_enc_inner =
             g_use_usb_token ? result.inner_encryption
-                            : utils_global::gen_hash_for_inner_encryption(textBytes, hash_mode); // на usb-токен
+                            : utils_global::gen_hash_for_inner_encryption(textBytes.view(), hash_mode); // на usb-токен
         lfsr_rng::STATE state_inner = utils::fill_state_by_hash(hash_enc_inner);
         watcher_seed_enc_inner_gen.setFuture(password::worker->seed(state_inner));
         watcher_seed_dec_inner_gen.setFuture(password::worker->seed(state_inner));
@@ -1501,9 +1496,7 @@ void Widget::update_master_phrase()
         g_new_storage_with_transfer_mode = false;
     }
 
-    // 1. Очищаем локальный массив байт мастер-фразы
-    utils::erase_bytes(textBytes);
-
+    // 1. Локальный защищённый буфер мастер-фразы затирается деструктором.
     // 2. БЕЗОПАСНО зануляем содержимое хэшей внутри глобального вектора.
     for (QByteArray &h : *g_usb_hashes) {
         utils::erase_raw_bytes(reinterpret_cast<uint8_t *>(h.data()), h.size());
@@ -2028,9 +2021,9 @@ void Widget::migrate_storage_name()
         return;
 
     // Переименовываем только базу, содержимое которой уже в актуальном
-    // формате v4. Метки v4.00 и v4.01 совместимы (разные версии ПО).
+    // формате v4 (любая минорная версия — один формат).
     const QString version = storage_manager->VersionLabel();
-    if (version != QStringLiteral("v4.00") && version != QStringLiteral("v4.01"))
+    if (!version::is_v4_label(version))
         return;
 
     if (storage_manager->Name() == mFixedStorageName)
@@ -2195,7 +2188,7 @@ void Widget::btn_create_usb_key_clicked()
     // Раньше здесь подменялся обработчик сигнала закрытия окна мастер-фразы.
     // Теперь диалог модальный и возвращает результат напрямую — порядок
     // действий виден в одном месте, без goto и восстановления сигналов.
-    QByteArray textBytes = ask_master_phrase();
+    security::SecureByteArray textBytes = ask_master_phrase();
     if (textBytes.isEmpty()) {
         warning_message_box(QString::fromUtf8(""),
                             QString::fromUtf8("Ввод мастер-фразы был отменён. Изменений не будет."));
@@ -2208,9 +2201,9 @@ void Widget::btn_create_usb_key_clicked()
 
     // Storage-хэш должен давать имя активного файла. Имя зависит от режима,
     // в котором создавалась база, поэтому проверяем все три варианта.
-    auto hash_storage_v4 = utils_global::gen_hash_for_storage(textBytes, HashMode::V4);
-    auto hash_storage_fixed = utils_global::gen_hash_for_storage(textBytes, HashMode::V3Fixed);
-    auto hash_storage_legacy = utils_global::gen_hash_for_storage(textBytes, HashMode::V3Legacy);
+    auto hash_storage_v4 = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V4);
+    auto hash_storage_fixed = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V3Fixed);
+    auto hash_storage_legacy = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V3Legacy);
     const QString active_name = storage_manager->Name();
 
     lfsr_hash::u128 hash_storage{0, 0};
@@ -2233,14 +2226,12 @@ void Widget::btn_create_usb_key_clicked()
     if (!name_found) {
         // Ключ создаётся только для активного хранилища: иначе на носитель
         // попали бы хэши от другой (опечатанной) мастер-фразы.
-        utils::erase_bytes(textBytes);
         critical_message_box(QString::fromUtf8("Ошибка ввода"), QString::fromUtf8("Неверная мастер-фраза"));
         return;
     }
 
-    auto hash_enc = utils_global::gen_hash_for_encryption(textBytes, content_mode);
-    auto hash_inn_enc = utils_global::gen_hash_for_inner_encryption(textBytes, content_mode);
-    utils::erase_bytes(textBytes);
+    auto hash_enc = utils_global::gen_hash_for_encryption(textBytes.view(), content_mode);
+    auto hash_inn_enc = utils_global::gen_hash_for_inner_encryption(textBytes.view(), content_mode);
 
     const QString file_name = active_name + QStringLiteral(".enc");
 
@@ -2267,11 +2258,10 @@ void Widget::btn_create_usb_key_clicked()
     utils::clear_lfsr_hash(hash_inn_enc);
 
     {
-        QByteArray stack_pin_bytes = utils_global::get_global_pin_decrypted();
+        auto stack_pin_bytes = utils_global::get_global_pin_decrypted();
         std::string_view pin_view(stack_pin_bytes.constData(), static_cast<size_t>(stack_pin_bytes.size()));
 
         UsbStorages usb_storages{pin_view, file_name, data};
-        utils::erase_bytes(stack_pin_bytes);
 
         usb_storages.setWindowModality(Qt::ApplicationModal);
         usb_storages.setAttribute(Qt::WA_DeleteOnClose, false);
