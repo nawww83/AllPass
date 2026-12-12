@@ -104,6 +104,19 @@ cmake --install build --prefix ~/.local   # бинарь, .desktop и иконк
 Под Windows иконка вшивается в exe ресурсом `app.rc`, под Linux — ставится в тему
 hicolor вместе с `packaging/linux/allpass.desktop`. Иконки кнопок — https://icons8.ru.
 
+### Тесты
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Smoke-тест `allpass_security_smoke` проверяет `SecureByteArray` и затирание
+секретов, сеансовый PIN, хэши мастер-фразы, режимы версий и роли таблицы.
+Отключается через `-DALLPASS_BUILD_TESTS=OFF`. CI (GitHub Actions) дополнительно
+проверяет `clang-format` и собирает проект на Linux.
+
 ## Версии
 
 Текущая версия — 4.02 (12.12.2026): защита секретов в памяти — затирание
@@ -111,6 +124,15 @@ hicolor вместе с `packaging/linux/allpass.desktop`. Иконки кноп
 Номер версии задаётся только в `utils/constants.h` (`G_VERSION_LABEL`): CMake
 читает его оттуда, а все метки `v4.*` считаются одним форматом (`utils/version.h`).
 История изменений — в git.
+
+### Выпуск версии
+
+1. Поднять номер в `utils/constants.h` (`G_VERSION_LABEL`) — единственное место.
+2. Прогнать тесты: `ctest --test-dir build --output-on-failure`.
+3. Собрать релиз: `pwsh -File tools/release.ps1`. Скрипт собирает Release,
+   раскладывает Qt, проверяет запуск, пакует `AllPass_v<версия>_bin.zip`
+   с паролем из `password.txt`, пишет `.sha256` и обновляет hub.
+4. Закоммитить изменения, поставить тег `v<версия>` и запушить.
 
 ## Скачать
 
