@@ -3,6 +3,10 @@ cmake_minimum_required(VERSION 3.16)
 # Версия приложения берётся из utils/constants.h (G_VERSION_LABEL) — единый
 # источник. При выпуске новой версии достаточно поменять метку там.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/utils/constants.h" ALLPASS_CONSTANTS_H)
+# Номер версии читается при конфигурации, поэтому CMake должен перезапускаться
+# при изменении constants.h — иначе после выпуска останется старое VERSION.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${CMAKE_CURRENT_SOURCE_DIR}/utils/constants.h")
 string(REGEX MATCH "G_VERSION_LABEL[ \t]*=[ \t]*\"#v([0-9]+)\\.([0-9]+)\""
        ALLPASS_VERSION_MATCH "${ALLPASS_CONSTANTS_H}")
 if(NOT ALLPASS_VERSION_MATCH)

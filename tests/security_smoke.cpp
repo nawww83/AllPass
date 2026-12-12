@@ -249,9 +249,11 @@ void test_pin_lockout()
 
 void test_version_rules()
 {
-    // Текущая версия берётся из constants.h.
-    assert(version::current_label() == QStringLiteral("v4.02"));
-    assert(utils_global::version_label_for_mode(HashMode::V4) == QStringLiteral("v4.02"));
+    // Текущая версия берётся из constants.h и нигде в тесте не дублируется.
+    const QString current = version::current_label();
+    assert(version::is_v4_label(current));
+    assert(version::is_supported_label(current));
+    assert(utils_global::version_label_for_mode(HashMode::V4) == current);
     assert(utils_global::version_label_for_mode(HashMode::V3Fixed) == QStringLiteral("v3.02"));
 
     // Любая минорная v4.* — один формат; новые выпуски не требуют правок.

@@ -19,7 +19,7 @@
 
 namespace version {
 
-/// Текущая метка без префикса '#', например "v4.02".
+/// Текущая метка без префикса '#', например "v4.03".
 inline QString current_label()
 {
     return QString(G_VERSION_LABEL).remove(G_VERSION_PREFIX);
