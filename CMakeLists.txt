@@ -27,12 +27,20 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     if(NOT ANDROID AND NOT IOS)
         if(MSVC)
-            # Оптимизации и защита для компилятора Microsoft (MSVC)
-            # /Ox - максимальная оптимизация, /arch:AVX2 - векторные инструкции CPU
-            # /GS - защита от переполнения буфера (Stack Canary)
-            # /ControlFlowGuard - защита от изменения указателей функций (CFG)
-            add_compile_options(/Ox /arch:AVX2 /Oi /Ot /GL /GS /controlflowguard)
-            set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /LTCG /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA")
+            # Оптимизации и защита для компилятора Microsoft (MSVC).
+            # /Ox несовместим с /RTC1 из Debug-конфигурации, поэтому в
+            # multi-config генераторах оптимизации включаем только вне Debug.
+            add_compile_options(
+                "$<$<NOT:$<CONFIG:Debug>>:/Ox>"
+                "$<$<NOT:$<CONFIG:Debug>>:/arch:AVX2>"
+                "$<$<NOT:$<CONFIG:Debug>>:/Oi>"
+                "$<$<NOT:$<CONFIG:Debug>>:/Ot>"
+                "$<$<NOT:$<CONFIG:Debug>>:/GL>"
+                "/GS"
+                "$<$<NOT:$<CONFIG:Debug>>:/controlflowguard>")
+            add_link_options(
+                "$<$<NOT:$<CONFIG:Debug>>:/LTCG>"
+                "/DYNAMICBASE" "/NXCOMPAT" "/HIGHENTROPYVA")
         else()
             # Оптимизации и защита для GCC / Clang / MinGW
             add_compile_options("-O3")
