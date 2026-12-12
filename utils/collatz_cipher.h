@@ -110,8 +110,7 @@ private:
         // Используем базовый хэш для генерации уникальных ключей под каждый раунд
         for (int r = 0; r < ROUNDS; ++r) {
             QByteArray r_bytes = QByteArray::number(r);
-            QByteArray roundHash = QCryptographicHash::hash(baseHash + r_bytes,
-                                                            QCryptographicHash::Sha256);
+            QByteArray roundHash = QCryptographicHash::hash(baseHash + r_bytes, QCryptographicHash::Sha256);
 
             std::memcpy(&roundKeys[r].A, roundHash.constData(), 8);
             std::memcpy(&roundKeys[r].B, roundHash.constData() + 8, 8);

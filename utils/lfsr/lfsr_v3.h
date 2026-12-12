@@ -17,23 +17,21 @@
 #include <cmath>
 
 #if defined(__x86_64__) || defined(_M_X64)
-#define USE_SSE
+    #define USE_SSE
 #endif
 
 #ifdef USE_SSE
-#include <immintrin.h>
-#include <smmintrin.h>
+    #include <immintrin.h>
+    #include <smmintrin.h>
 #endif
 
-namespace lfsr8_v3
-{
+namespace lfsr8_v3 {
 
 using u64 = uint64_t;
 using u32 = uint32_t;
 using u16 = uint16_t;
 using u16x8 = std::array<u16, 8>;
 using u32x4 = std::array<u32, 4>;
-
 
 /**
      * @brief Класс сдвоенного LFSR генератора общей длиной m = 4*2.
@@ -43,8 +41,7 @@ using u32x4 = std::array<u32, 4>;
      * требуется парная работа генераторов. Генераторы работают независимо, но в
      * одном 128-битном регистре.
      */
-template <int p>
-class LFSR_paired_2x4
+template <int p> class LFSR_paired_2x4
 {
     static_assert(p < 256);
     static_assert(p > 1);
@@ -62,15 +59,9 @@ public:
         precompute_matrices();
     };
 
-    void set_state(const u16x8 &state)
-    {
-        m_state = state;
-    }
+    void set_state(const u16x8 &state) { m_state = state; }
 
-    void set_unit_state()
-    {
-        m_state = {1, 0, 0, 0, 1, 0, 0, 0};
-    }
+    void set_unit_state() { m_state = {1, 0, 0, 0, 1, 0, 0, 0}; }
 
     void set_K(const u16x8 &K)
     {
@@ -88,19 +79,14 @@ public:
      * 16-битные переполнения. Это нужно только для чтения баз, созданных
      * до исправления (v3.00/v3.01). Новые базы работают в fixed-режиме.
      */
-    void set_legacy(bool legacy)
-    {
-        m_legacy = legacy;
-    }
+    void set_legacy(bool legacy) { m_legacy = legacy; }
 
-    bool is_legacy() const
-    {
-        return m_legacy;
-    }
+    bool is_legacy() const { return m_legacy; }
 
     // Безопасная очистка внутреннего состояния генератора
-    void clear_state_safety() {
-        volatile auto* p_st = reinterpret_cast<volatile u16*>(m_state.data());
+    void clear_state_safety()
+    {
+        volatile auto *p_st = reinterpret_cast<volatile u16 *>(m_state.data());
         for (int i = 0; i < m_state.size(); ++i) {
             p_st[i] = 0;
         }
@@ -110,10 +96,7 @@ public:
          * @brief Сделать шаг вперед (один такт генератора).
          * @param input Входной символ, который одинаково подается на оба генератора.
          */
-    void next(u16 input = 0)
-    {
-        next(input, input);
-    }
+    void next(u16 input = 0) { next(input, input); }
 
     /**
          * @brief Сделать шаг вперед (один такт генератора).
@@ -125,8 +108,7 @@ public:
         const u32 up = p;
         u16 m_v3 = m_state[3];
         u16 m_v7 = m_state[7];
-        for (int i = 7; i > 4; i--)
-        {
+        for (int i = 7; i > 4; i--) {
             m_state[i - 0] = ((u32)m_state[i - 1 - 0] + (u32)m_v7 * m_K[i - 0]) % up;
             m_state[i - 4] = ((u32)m_state[i - 1 - 4] + (u32)m_v3 * m_K[i - 4]) % up;
         }
@@ -134,20 +116,17 @@ public:
         m_state[4] = (inp2 + (u32)m_v7 * m_K[4]) % up;
     }
 
-    void next_simd(u16 inp)
-    {
-        next_simd(inp, inp);
-    }
+    void next_simd(u16 inp) { next_simd(inp, inp); }
 
 #if defined(_MSC_VER)
     __forceinline
 #else
     [[gnu::always_inline]] inline
 #endif
-        void next_simd(u16 inp1, u16 inp2)
+        void
+        next_simd(u16 inp1, u16 inp2)
     {
-        if (!m_legacy)
-        {
+        if (!m_legacy) {
             // Вход приводится по модулю p: иначе сумма state + feedback + input
             // может переполнить 16 бит (так происходит, например, для
             // дополненных байтов в хвосте) и результат разойдётся с next().
@@ -163,14 +142,13 @@ public:
         __m128i shifted = _mm_slli_si128(state, 2);
 
         // 2. Изоляция: зануляем 0 и 4
-        const __m128i iso_mask = _mm_setr_epi8(
-            0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-            0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);
+        const __m128i iso_mask =
+            _mm_setr_epi8(0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);
         shifted = _mm_and_si128(shifted, iso_mask);
 
         // 3. Feedback: v3 и v7. Используем _mm_set1_epi16 для правильного заполнения
-        __m128i v_vec = _mm_set_epi16(m_state[7], m_state[7], m_state[7], m_state[7],
-                                      m_state[3], m_state[3], m_state[3], m_state[3]);
+        __m128i v_vec = _mm_set_epi16(m_state[7], m_state[7], m_state[7], m_state[7], m_state[3], m_state[3],
+                                      m_state[3], m_state[3]);
 
         // 4. Входные данные: ставим inp1 в ячейку 0, inp2 в ячейку 4
         __m128i input_vec = _mm_setr_epi16(inp1, 0, 0, 0, inp2, 0, 0, 0);
@@ -182,10 +160,7 @@ public:
         _mm_store_si128((__m128i *)m_state.data(), simd_mod_p(res));
     }
 
-    void back(u16 inp)
-    {
-        back(inp, inp);
-    }
+    void back(u16 inp) { back(inp, inp); }
 
     /**
          * @brief Сделать шаг назад (один такт генератора). Обратно к next(inp1, inp2).
@@ -197,8 +172,7 @@ public:
         const u32 up = p;
         const u16 m_v_1 = ((u32)m_inv_K[0] * ((u32)m_state[0] - (inp1 % up) + up)) % up;
         const u16 m_v_2 = ((u32)m_inv_K[4] * ((u32)m_state[4] - (inp2 % up) + up)) % up;
-        for (int i = 0; i < 3; i++)
-        {
+        for (int i = 0; i < 3; i++) {
             u32 a = ((u32)m_v_1 * m_K[i + 1]) % up;
             u32 b = ((u32)m_v_2 * m_K[i + 5]) % up;
             m_state[i + 0] = ((u32)m_state[i + 1] - a + up) % up;
@@ -208,17 +182,15 @@ public:
         m_state[7] = m_v_2;
     }
 
-    void back_simd(u16 inp)
-    {
-        back_simd(inp, inp);
-    }
+    void back_simd(u16 inp) { back_simd(inp, inp); }
 
 #if defined(_MSC_VER)
     __forceinline
 #else
     [[gnu::always_inline]] inline
 #endif
-        void back_simd(u16 inp1, u16 inp2)
+        void
+        back_simd(u16 inp1, u16 inp2)
     {
         const u32 up = p;
         // 1. Восстанавливаем v1, v2 (обратная связь)
@@ -261,8 +233,7 @@ public:
     {
         __m128i s = _mm_load_si128((const __m128i *)m_state.data());
 
-        if (!m_legacy)
-        {
+        if (!m_legacy) {
             // Входные слова приводятся по модулю p ДО умножения на матрицу G.
             // Иначе произведение input * G (до 65535 * 250) переполняет 16 бит
             // и результат расходится со скалярной моделью next().
@@ -307,7 +278,8 @@ public:
 #else
     [[gnu::always_inline]] inline
 #endif
-        void back_simd_block(__m128i input_128)
+        void
+        back_simd_block(__m128i input_128)
     {
         __m128i state = _mm_load_si128((const __m128i *)m_state.data());
         const __m128i K_vec = _mm_load_si128((const __m128i *)m_K.data());
@@ -315,15 +287,13 @@ public:
         const __m128i K_shifted = _mm_srli_si128(K_vec, 2);
 
         // Используем макрос или лямбду с шаблонным параметром для индекса
-        auto perform_back_step = [&](__m128i cur_s, const int t_idx, const int t_idx_p4) -> __m128i
-        {
+        auto perform_back_step = [&](__m128i cur_s, const int t_idx, const int t_idx_p4) -> __m128i {
             // Чтобы обойти ограничение C2057, используем switch или ручной выбор
             // Но в развернутом коде проще всего вытащить значения заранее или через if constexpr
             u16 inp1, inp2;
 
             // Ручной выбор индекса (компилятор оптимизирует это в одну инструкцию pextrw)
-            switch (t_idx)
-            {
+            switch (t_idx) {
             case 0:
                 inp1 = _mm_extract_epi16(input_128, 0);
                 inp2 = _mm_extract_epi16(input_128, 4);
@@ -375,10 +345,7 @@ public:
          * x^s - текущее состояние (некоторая степень s вспомогательной переменной x).
          * Соответствует s итерациям next() - прямое вычисление (долго, если s - большое число).
          */
-    void square()
-    {
-        mult_by(m_state);
-    }
+    void square() { mult_by(m_state); }
 
     /**
          * @brief Умножить текущее состояние x^s на некоторое другое состояние x^t.
@@ -392,12 +359,10 @@ public:
         // next(v) меняет m_state.
         const auto &other_ref = other == m_state ? old_state : other;
         m_state.fill(0);
-        for (int power = 2 * 4 - 2; power >= 0; --power)
-        {
+        for (int power = 2 * 4 - 2; power >= 0; --power) {
             u32 v1 = 0;
             u32 v2 = 0;
-            for (int i = 0; i < power + 1; ++i)
-            {
+            for (int i = 0; i < power + 1; ++i) {
                 const int j = power - i;
                 if ((j >= 4) || (j < 0))
                     continue;
@@ -416,8 +381,7 @@ public:
         LFSR_paired_2x4<p> lfsr{m_K};
         lfsr.set_legacy(m_legacy);
         lfsr.set_unit_state();
-        for (; x != 0;)
-        {
+        for (; x != 0;) {
             if ((x & 1) == 1)
                 lfsr.mult_by(get_state());
             square();
@@ -426,10 +390,7 @@ public:
         set_state(lfsr.get_state());
     }
 
-    auto get_state() const
-    {
-        return m_state;
-    }
+    auto get_state() const { return m_state; }
 
     /**
          * @brief Совпадает ли заданное состояние с текущей нижней частью состояния.
@@ -439,8 +400,7 @@ public:
     bool is_state_low(const u16x8 &state) const
     {
         bool result = true;
-        for (int i = 0; i < 4; ++i)
-        {
+        for (int i = 0; i < 4; ++i) {
             result &= (m_state[i] == state[i]);
         }
         return result;
@@ -454,8 +414,7 @@ public:
     bool is_state_high(const u16x8 &state) const
     {
         bool result = true;
-        for (int i = 0; i < 4; ++i)
-        {
+        for (int i = 0; i < 4; ++i) {
             result &= (m_state[i + 4] == state[i + 4]);
         }
         return result;
@@ -490,10 +449,8 @@ private:
         // Ограниченный поиск: p простое, поэтому для g != 0 обратный элемент
         // существует и находится не более чем за p-1 шагов. Раньше цикл был
         // бесконечным и мог зависнуть при некорректных коэффициентах.
-        const auto find_inverse = [modulo](u32 g) -> u16
-        {
-            for (u32 inverse = 1; inverse < modulo; ++inverse)
-            {
+        const auto find_inverse = [modulo](u32 g) -> u16 {
+            for (u32 inverse = 1; inverse < modulo; ++inverse) {
                 if ((g * inverse) % modulo == 1)
                     return static_cast<u16>(inverse);
             }
@@ -512,8 +469,7 @@ private:
         const u16x8 saved_state = m_state;
 
         // Для каждой ячейки i от 0 до 3 (считаем один генератор, второй симметричен)
-        for (int i = 0; i < 4; ++i)
-        {
+        for (int i = 0; i < 4; ++i) {
             // 1. Влияние состояния: ставим 1 в ячейку i, остальные 0, входы 0
             m_state.fill(0);
             m_state[i + 0] = 1; // Для первого LFSR
@@ -527,11 +483,9 @@ private:
         }
 
         // 2. Влияние входов: подаем 1 на шаге t, в остальное время 0
-        for (int t = 0; t < 4; ++t)
-        {
+        for (int t = 0; t < 4; ++t) {
             m_state.fill(0);
-            for (int step = 0; step < 4; ++step)
-            {
+            for (int step = 0; step < 4; ++step) {
                 u16 inp = (step == t) ? 1 : 0;
                 next(inp, inp);
             }

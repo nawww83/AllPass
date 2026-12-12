@@ -46,8 +46,8 @@ inline bool is_v4_label(const QString &label)
 /// Умеет ли эта сборка читать файл с такой меткой.
 inline bool is_supported_label(const QString &label)
 {
-    return label == QLatin1String("v3.00") || label == QLatin1String("v3.01")
-           || label == QLatin1String("v3.02") || is_v4_label(label);
+    return label == QLatin1String("v3.00") || label == QLatin1String("v3.01") || label == QLatin1String("v3.02")
+           || is_v4_label(label);
 }
 
 } // namespace version

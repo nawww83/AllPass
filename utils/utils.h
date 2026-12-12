@@ -17,7 +17,7 @@
 #include <string.h>
 
 #ifdef _WIN32
-#include <windows.h>
+    #include <windows.h>
 #endif
 
 #include "constants.h"
@@ -45,9 +45,9 @@ inline void erase_raw_bytes(void *b, std::size_t len)
     while (len--) {
         *p++ = 0;
     }
-#if defined(__GNUC__) || defined(__clang__)
+    #if defined(__GNUC__) || defined(__clang__)
     __asm__ __volatile__("" : : "r"(b) : "memory");
-#endif
+    #endif
 #endif
 }
 
@@ -61,8 +61,7 @@ inline void erase_raw_bytes(void *b, std::size_t len)
 inline void erase_bytes(QByteArray &b)
 {
     b.detach();
-    erase_raw_bytes(reinterpret_cast<uint8_t *>(b.data()),
-                    static_cast<size_t>(b.size()));
+    erase_raw_bytes(reinterpret_cast<uint8_t *>(b.data()), static_cast<size_t>(b.size()));
     QByteArray().swap(b);
 }
 
@@ -88,8 +87,7 @@ inline void erase_bytes_tail(QByteArray &b, qsizetype keep)
 
     b.detach();
     const qsizetype tail = b.size() - keep;
-    erase_raw_bytes(reinterpret_cast<uint8_t *>(b.data()) + keep,
-                    static_cast<size_t>(tail));
+    erase_raw_bytes(reinterpret_cast<uint8_t *>(b.data()) + keep, static_cast<size_t>(tail));
     b.resize(keep);
 }
 
@@ -142,9 +140,10 @@ inline void clear_lfsr_rng_state(lfsr_rng::STATE &st)
  */
 inline char xor_values(const QByteArray &data)
 {
-    if (data.isEmpty()) return '\0';
+    if (data.isEmpty())
+        return '\0';
 
-    const char* ptr = data.constData();
+    const char *ptr = data.constData();
     char result = ptr[0];
     const int size = data.size();
     for (int j = 1; j < size; ++j) {
@@ -153,14 +152,15 @@ inline char xor_values(const QByteArray &data)
     return result;
 }
 
-inline QByteArray xor_bytes(const QByteArray& data_1, const QByteArray& data_2) {
+inline QByteArray xor_bytes(const QByteArray &data_1, const QByteArray &data_2)
+{
     const int min_size = std::min(data_1.size(), data_2.size());
     QByteArray result;
     result.resize(min_size);
 
-    const char* p1 = data_1.constData();
-    const char* p2 = data_2.constData();
-    char* r = result.data();
+    const char *p1 = data_1.constData();
+    const char *p2 = data_2.constData();
+    char *r = result.data();
 
     for (int j = 0; j < min_size; ++j) {
         r[j] = p1[j] ^ p2[j];
@@ -168,10 +168,11 @@ inline QByteArray xor_bytes(const QByteArray& data_1, const QByteArray& data_2) 
     return result;
 }
 
-inline QByteArray seed_to_bytes(uint32_t seed) {
+inline QByteArray seed_to_bytes(uint32_t seed)
+{
     QByteArray result;
     result.resize(sizeof(uint32_t));
-    char* ptr = result.data();
+    char *ptr = result.data();
 
     // Побитовое выделение байт (быстрее, чем операция остатка от деления '%')
     for (size_t i = 0; i < sizeof(uint32_t); ++i) {
@@ -195,8 +196,7 @@ inline uint32_t seed_from_bytes_pop_back(QByteArray &data)
     data.detach();
 
     const int seed_offset = data.size() - static_cast<int>(seed_size);
-    const uint8_t *const src_ptr = reinterpret_cast<const uint8_t *>(data.constData())
-                                   + seed_offset;
+    const uint8_t *const src_ptr = reinterpret_cast<const uint8_t *>(data.constData()) + seed_offset;
 
     // 2. Точно восстанавливаем Little-Endian seed, записанный функцией seed_to_bytes,
     // считывая его с конца массива (от seed_offset до конца)
@@ -268,8 +268,7 @@ inline QByteArray xor_data_by_seed(const QByteArray &data, uint32_t seed)
     return result;
 }
 
-template<int block_size>
-inline void padd(QByteArray &data)
+template <int block_size> inline void padd(QByteArray &data)
 {
     static_assert(block_size > 0);
     // Гарантируем монопольное владение буфером
@@ -330,35 +329,33 @@ inline void dpadd(QByteArray &data)
 
 inline uint8_t rotl8(uint8_t value, unsigned int count)
 {
-    const unsigned int mask = CHAR_BIT*sizeof(value) - 1;
+    const unsigned int mask = CHAR_BIT * sizeof(value) - 1;
     count &= mask;
-    return (value << count) | (value >> ( (-count) & mask ));
+    return (value << count) | (value >> ((-count) & mask));
 }
 
 inline uint8_t rotr8(uint8_t value, unsigned int count)
 {
-    const unsigned int mask = CHAR_BIT*sizeof(value) - 1;
+    const unsigned int mask = CHAR_BIT * sizeof(value) - 1;
     count &= mask;
-    return (value >> count) | (value << ( (-count) & mask ));
+    return (value >> count) | (value << ((-count) & mask));
 }
 
 // Алфавиты для генерации паролей.
 // simple: 10 цифр + 26 заглавных + 26 строчных = 62 символа.
-inline constexpr char kSimplePasswordAlphabet[] =
-    "0123456789"
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    "abcdefghijklmnopqrstuvwxyz";
+inline constexpr char kSimplePasswordAlphabet[] = "0123456789"
+                                                  "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                                  "abcdefghijklmnopqrstuvwxyz";
 
 // hard: 15 спецсимволов + 62 символа simple = 77 символов.
-inline constexpr char kHardPasswordAlphabet[] =
-    "!\"#$%&'()*+,-./"
-    "0123456789"
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    "abcdefghijklmnopqrstuvwxyz";
+inline constexpr char kHardPasswordAlphabet[] = "!\"#$%&'()*+,-./"
+                                                "0123456789"
+                                                "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                                "abcdefghijklmnopqrstuvwxyz";
 
 inline constexpr std::size_t kSimpleAlphabetSize = sizeof(kSimplePasswordAlphabet) - 1; // 62
-inline constexpr std::size_t kHardAlphabetSize   = sizeof(kHardPasswordAlphabet) - 1;   // 77
-inline constexpr std::size_t kHardSpecialsCount  = 15;
+inline constexpr std::size_t kHardAlphabetSize = sizeof(kHardPasswordAlphabet) - 1;     // 77
+inline constexpr std::size_t kHardSpecialsCount = 15;
 
 static_assert(kSimpleAlphabetSize == 62, "simple-алфавит должен содержать 62 символа");
 static_assert(kHardAlphabetSize == 77, "hard-алфавит должен содержать 77 символов");
@@ -403,7 +400,7 @@ inline QByteArray encode_u32_hard_level(lfsr8::u32 sample)
 
     if (!has_special_symbol) {
         const std::size_t pos = selector % static_cast<std::size_t>(constants::password_len_per_u32);
-        const std::size_t sp  = (selector >> 8) % kHardSpecialsCount;
+        const std::size_t sp = (selector >> 8) % kHardSpecialsCount;
         word[pos] = kHardPasswordAlphabet[sp];
     }
 
@@ -452,16 +449,14 @@ inline lfsr_hash::u128 bytes_to_lfsr_hash(const QByteArray &input)
     return hash;
 }
 
-template <typename Salt>
-inline Salt hash_to_salt(const lfsr_hash::u128 &hash)
+template <typename Salt> inline Salt hash_to_salt(const lfsr_hash::u128 &hash)
 {
     using namespace lfsr_hash;
 
     // 1. Упаковываем 128-битный хэш (два uint64_t / quint64) в массив байт
     QByteArray inputBytes;
     QDataStream writer(&inputBytes, QIODevice::WriteOnly);
-    writer << static_cast<quint64>(hash.first)
-           << static_cast<quint64>(hash.second);
+    writer << static_cast<quint64>(hash.first) << static_cast<quint64>(hash.second);
 
     // 2. Хэшируем с помощью SHA-256. Получаем 32 байта лавинно-перемешанных данных
     QByteArray shaResult = QCryptographicHash::hash(inputBytes, QCryptographicHash::Sha256);
@@ -474,11 +469,10 @@ inline Salt hash_to_salt(const lfsr_hash::u128 &hash)
     reader >> raw_q >> s0 >> s1;
 
     int q = 11 + (std::abs(raw_q) % 47);
-    return Salt{ q, s0, s1 };
+    return Salt{q, s0, s1};
 }
 
-template <typename Salt>
-inline Salt get_salt(size_t bytesRead, size_t blockSize)
+template <typename Salt> inline Salt get_salt(size_t bytesRead, size_t blockSize)
 {
     using namespace lfsr_hash;
 
@@ -504,7 +498,7 @@ inline Salt get_salt(size_t bytesRead, size_t blockSize)
     // Задаем прозрачный диапазон, например, от 32 до 63 тактов (всего 32 варианта)
     int q = 32 + (std::abs(raw_q) % 32);
 
-    return Salt{ q, raw_s0, raw_s1 };
+    return Salt{q, raw_s0, raw_s1};
 }
 
 }

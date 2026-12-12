@@ -77,12 +77,10 @@ struct PinCode
     {
         std::array<char, constants::pin_code_len> raw{};
         for (int i = 0; i < constants::pin_code_len; ++i) {
-            raw[i] = (mPinCode.at(i) >= 0 && mPinCode.at(i) <= 9)
-                         ? static_cast<char>('0' + mPinCode.at(i))
-                         : '0'; // Дефолтное значение, если ячейка пуста
+            raw[i] = (mPinCode.at(i) >= 0 && mPinCode.at(i) <= 9) ? static_cast<char>('0' + mPinCode.at(i))
+                                                                  : '0'; // Дефолтное значение, если ячейка пуста
         }
-        security::SecureByteArray output(
-            QByteArrayView(raw.data(), static_cast<qsizetype>(raw.size())));
+        security::SecureByteArray output(QByteArrayView(raw.data(), static_cast<qsizetype>(raw.size())));
         utils::erase_raw_bytes(raw.data(), raw.size());
         return output;
     }

@@ -5,8 +5,7 @@
 #include <span>
 #include <utility>
 
-namespace lfsr_hash_v3
-{
+namespace lfsr_hash_v3 {
 using LFSR251x4 = lfsr8_v3::LFSR_paired_2x4<251>;
 using LFSR241x4 = lfsr8_v3::LFSR_paired_2x4<241>;
 using STATE = lfsr8_v3::u16x8;
@@ -15,8 +14,8 @@ using u32 = lfsr8_v3::u32;
 using u64 = lfsr8_v3::u64;
 using u128 = std::pair<lfsr8_v3::u64, lfsr8_v3::u64>;
 
-static constexpr STATE K1 = {3, 2, 2, 0, 251-6, 5, 251-3, 5}; // p = 251.
-static constexpr STATE K2 = {7, 0, 4, 3, 241-7, 5, 1, 2};     // p = 241.
+static constexpr STATE K1 = {3, 2, 2, 0, 251 - 6, 5, 251 - 3, 5}; // p = 251.
+static constexpr STATE K2 = {7, 0, 4, 3, 241 - 7, 5, 1, 2};       // p = 241.
 
 // Периоды мультипликативных групп GF(251^4) и GF(241^4).
 // Показатель соли должен быть взаимно прост с обоими периодами, иначе
@@ -27,7 +26,7 @@ static constexpr u64 PERIOD_241 = 241ull * 241ull * 241ull * 241ull - 1;
 
 struct salt
 {
-    int q; // Показатель степени, применяемый к спаренному генератору.
+    int q;  // Показатель степени, применяемый к спаренному генератору.
     u16 s0; // Константный вход первого генератора.
     u16 s1; // -//- второго генератора.
 };
@@ -55,8 +54,7 @@ public:
     /**
          * @brief Конструктор по умолчанию.
          */
-    constexpr gens() : g_251x4(K1),
-        g_241x4(K2) {}
+    constexpr gens() : g_251x4(K1), g_241x4(K2) {}
 
     /**
      * @brief Включить режим совместимости со старыми хранилищами.
@@ -71,10 +69,7 @@ public:
         g_241x4.set_legacy(legacy);
     }
 
-    bool is_legacy() const
-    {
-        return m_legacy;
-    }
+    bool is_legacy() const { return m_legacy; }
 
     /**
         * @brief Сбросить генераторы.
@@ -95,8 +90,7 @@ public:
     {
         u64 q = static_cast<u64>(S.q);
 
-        if (!m_legacy)
-        {
+        if (!m_legacy) {
             // В fixed-режиме показатель степени обязан быть взаимно прост с
             // периодами обоих генераторов, иначе возведение в степень теряет
             // инъективность. Поднимаем q до ближайшего подходящего значения.
@@ -144,12 +138,12 @@ private:
 inline void lfsr_hash_v3::gens::process_input(std::span<const std::byte> input)
 {
     const size_t n = input.size();
-    if (n == 0) return;
+    if (n == 0)
+        return;
     size_t i = 0;
     size_t j = n;
 
-    for (; i + 16 <= j; i += 16)
-    {
+    for (; i + 16 <= j; i += 16) {
         // Читаем 16 байт целиком.
         __m128i data = _mm_loadu_si128((const __m128i *)(input.data() + i));
 
@@ -158,8 +152,7 @@ inline void lfsr_hash_v3::gens::process_input(std::span<const std::byte> input)
         g_241x4.next_simd_block(_mm_xor_si128(data, _mm_set1_epi8(0xFF)));
     }
 
-    while (i < j)
-    {
+    while (i < j) {
         uint16_t val_l = static_cast<uint8_t>(input[i]);
         uint16_t val_r = (i + 1 < j) ? static_cast<uint8_t>(input[j - 1]) : 0;
 
@@ -183,8 +176,8 @@ inline void lfsr_hash_v3::gens::process_input(std::span<const std::byte> input)
 inline u32 hash32(gens &g, std::span<const std::byte> input)
 {
     const auto n = input.size();
-    g.add_salt( n % 2 ? S1 : S0 );
-    g.add_salt( n % 2 ? S0 : S1 );
+    g.add_salt(n % 2 ? S1 : S0);
+    g.add_salt(n % 2 ? S0 : S1);
     g.process_input(input);
     g.add_salt(S2);
     g.add_salt(S3);
@@ -198,8 +191,8 @@ inline u32 hash32(gens &g, std::span<const std::byte> input)
 inline u64 hash64(gens &g, std::span<const std::byte> input)
 {
     const auto n = input.size();
-    g.add_salt( n % 2 ? S1 : S0 );
-    g.add_salt( n % 2 ? S0 : S1 );
+    g.add_salt(n % 2 ? S1 : S0);
+    g.add_salt(n % 2 ? S0 : S1);
     g.process_input(input);
     g.add_salt(S2);
     g.add_salt(S3);
@@ -216,8 +209,8 @@ inline u64 hash64(gens &g, std::span<const std::byte> input)
 inline u128 hash128(gens &g, std::span<const std::byte> input)
 {
     const auto n = input.size();
-    g.add_salt( n % 2 ? S1 : S0 );
-    g.add_salt( n % 2 ? S0 : S1 );
+    g.add_salt(n % 2 ? S1 : S0);
+    g.add_salt(n % 2 ? S0 : S1);
     g.process_input(input);
     g.add_salt(S1);
     g.add_salt(S3);
@@ -232,8 +225,6 @@ inline u128 hash128(gens &g, std::span<const std::byte> input)
     g.add_salt(S4); // Нужна достаточная соль, чтобы удалиться от текущего состояния.
     g.add_salt(S3);
     u64 h4 = g.form_hash32();
-    return {
-            h1 | (h2 << 32),
-            h3 | (h4 << 32)};
+    return {h1 | (h2 << 32), h3 | (h4 << 32)};
 }
 }

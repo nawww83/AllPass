@@ -54,8 +54,7 @@ inline void set_global_pin(const PinCode &pin)
     // Инициализируем сеансовую соль, если она пустая
     if (global_session_salt.isEmpty()) {
         global_session_salt.resize(32);
-        QRandomGenerator::securelySeeded().fillRange(reinterpret_cast<quint32 *>(
-                                                         global_session_salt.data()),
+        QRandomGenerator::securelySeeded().fillRange(reinterpret_cast<quint32 *>(global_session_salt.data()),
                                                      global_session_salt.size() / sizeof(quint32));
     }
 
@@ -158,8 +157,7 @@ inline bool check_pin(const PinCode &pin)
     }
     int diff = 0;
     for (int i = 0; i < calculated_hash.size(); ++i) {
-        diff |= (static_cast<uint8_t>(calculated_hash.at(i))
-                 ^ static_cast<uint8_t>(hashed_pin_verify.at(i)));
+        diff |= (static_cast<uint8_t>(calculated_hash.at(i)) ^ static_cast<uint8_t>(hashed_pin_verify.at(i)));
     }
     utils::erase_bytes(calculated_hash);
     return diff == 0;
@@ -174,12 +172,12 @@ inline void fill_key_by_hash128(const lfsr_hash::u128 &hash)
     {
         using password::key;
         // Ключ — 8 слов по 16 бит: переносим хэш целиком, без обрезания до байта.
-        key->set_key(static_cast<uint16_t>(x),       3);
+        key->set_key(static_cast<uint16_t>(x), 3);
         key->set_key(static_cast<uint16_t>(x >> 16), 2);
         key->set_key(static_cast<uint16_t>(x >> 32), 1);
         key->set_key(static_cast<uint16_t>(x >> 48), 0);
 
-        key->set_key(static_cast<uint16_t>(y),       7);
+        key->set_key(static_cast<uint16_t>(y), 7);
         key->set_key(static_cast<uint16_t>(y >> 16), 6);
         key->set_key(static_cast<uint16_t>(y >> 32), 5);
         key->set_key(static_cast<uint16_t>(y >> 48), 4);
@@ -264,39 +262,24 @@ inline lfsr_hash::salt pin_to_salt_v4(QByteArrayView inputSalt)
 }
 
 /// Связь типа генератора с его солью и режимом подготовки.
-template <typename Gens>
-struct gen_traits;
+template <typename Gens> struct gen_traits;
 
-template <>
-struct gen_traits<lfsr_hash::gens>
+template <> struct gen_traits<lfsr_hash::gens>
 {
     using salt = lfsr_hash::salt;
 
-    static salt pin_salt(QByteArrayView inputSalt)
-    {
-        return pin_to_salt_v4(inputSalt);
-    }
+    static salt pin_salt(QByteArrayView inputSalt) { return pin_to_salt_v4(inputSalt); }
 
-    static salt normalize(salt s)
-    {
-        return lfsr_hash::normalize_salt(s);
-    }
+    static salt normalize(salt s) { return lfsr_hash::normalize_salt(s); }
 
-    static void prepare(lfsr_hash::gens &g, HashMode)
-    {
-        g.reset();
-    }
+    static void prepare(lfsr_hash::gens &g, HashMode) { g.reset(); }
 };
 
-template <>
-struct gen_traits<lfsr_hash_v3::gens>
+template <> struct gen_traits<lfsr_hash_v3::gens>
 {
     using salt = lfsr_hash_v3::salt;
 
-    static salt pin_salt(QByteArrayView inputSalt)
-    {
-        return pin_to_salt_v3(inputSalt);
-    }
+    static salt pin_salt(QByteArrayView inputSalt) { return pin_to_salt_v3(inputSalt); }
 
     static salt normalize(salt s)
     {
@@ -311,8 +294,7 @@ struct gen_traits<lfsr_hash_v3::gens>
     }
 };
 
-template <typename Gens>
-inline std::pair<uint64_t, uint64_t> pin_to_hash_impl(QByteArrayView inner_salt, Gens &gen)
+template <typename Gens> inline std::pair<uint64_t, uint64_t> pin_to_hash_impl(QByteArrayView inner_salt, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     constexpr size_t blockSize = 64;
@@ -337,19 +319,16 @@ inline lfsr_hash::u128 pin_to_hash(QByteArrayView inner_salt, HashMode mode = Ha
  * целостности. Режим хэширования выбирается меткой версии файла.
  */
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> hash_blocks_impl(QByteArray &bytes, Gens &gen,
-                                                      size_t blockSize)
+inline std::pair<uint64_t, uint64_t> hash_blocks_impl(QByteArray &bytes, Gens &gen, size_t blockSize)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
 
     std::pair<uint64_t, uint64_t> hash{0, 0};
     const auto bytesRead = bytes.size();
-    const Salt original_size_salt
-        = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
+    const Salt original_size_salt = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
     const size_t n = bytesRead / blockSize;
-    const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()),
-                                       bytes.size());
+    const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()), bytes.size());
 
     gen.add_salt(original_size_salt);
     for (size_t i = 0; i < n; ++i) {
@@ -361,8 +340,7 @@ inline std::pair<uint64_t, uint64_t> hash_blocks_impl(QByteArray &bytes, Gens &g
     return hash;
 }
 
-inline lfsr_hash::u128 hash_blocks(QByteArray &bytes, size_t blockSize,
-                                   HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 hash_blocks(QByteArray &bytes, size_t blockSize, HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
@@ -373,8 +351,7 @@ inline lfsr_hash::u128 hash_blocks(QByteArray &bytes, size_t blockSize,
 }
 
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(QByteArrayView textBytes,
-                                                               uint seed, Gens &gen)
+inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(QByteArrayView textBytes, uint seed, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
@@ -405,12 +382,9 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(QByteArrayView t
 
         const auto bytesRead = bytes.size();
         {
-            const Salt original_size_salt
-                = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
+            const Salt original_size_salt = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
             const size_t n = bytesRead / blockSize;
-            const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(
-                                                   bytes.constData()),
-                                               bytes.size());
+            const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()), bytes.size());
             gen.add_salt(original_size_salt);
             for (size_t i = 0; i < n; ++i) {
                 auto chunk = bytes_span.subspan(i * blockSize, blockSize);
@@ -425,8 +399,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(QByteArrayView t
     return hash;
 }
 
-inline lfsr_hash::u128 gen_hash_for_pass_gen(QByteArrayView textBytes, uint seed,
-                                              HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 gen_hash_for_pass_gen(QByteArrayView textBytes, uint seed, HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
@@ -437,8 +410,7 @@ inline lfsr_hash::u128 gen_hash_for_pass_gen(QByteArrayView textBytes, uint seed
 }
 
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(QByteArrayView textBytes,
-                                                              Gens &gen)
+inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(QByteArrayView textBytes, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
@@ -467,11 +439,9 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(QByteArrayView te
 
     const auto bytesRead = bytes.size();
     {
-        const Salt original_size_salt
-            = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
+        const Salt original_size_salt = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
         const size_t n = bytesRead / blockSize;
-        const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()),
-                                           bytes.size());
+        const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()), bytes.size());
         gen.add_salt(original_size_salt);
         for (size_t i = 0; i < n; ++i) {
             auto chunk = bytes_span.subspan(i * blockSize, blockSize);
@@ -485,8 +455,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(QByteArrayView te
     return hash_fs;
 }
 
-inline lfsr_hash::u128 gen_hash_for_storage(QByteArrayView textBytes,
-                                            HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 gen_hash_for_storage(QByteArrayView textBytes, HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
@@ -497,8 +466,7 @@ inline lfsr_hash::u128 gen_hash_for_storage(QByteArrayView textBytes,
 }
 
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> gen_hash_for_encryption_impl(QByteArrayView textBytes,
-                                                                 Gens &gen)
+inline std::pair<uint64_t, uint64_t> gen_hash_for_encryption_impl(QByteArrayView textBytes, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
@@ -519,11 +487,9 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_encryption_impl(QByteArrayView
 
     const auto bytesRead = bytes.size();
     {
-        const Salt original_size_salt
-            = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
+        const Salt original_size_salt = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
         const size_t n = bytesRead / blockSize;
-        const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()),
-                                           bytes.size());
+        const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()), bytes.size());
 
         gen.add_salt(original_size_salt);
 
@@ -539,8 +505,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_encryption_impl(QByteArrayView
     return hash_enc;
 }
 
-inline lfsr_hash::u128 gen_hash_for_encryption(QByteArrayView textBytes,
-                                               HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 gen_hash_for_encryption(QByteArrayView textBytes, HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
@@ -551,8 +516,7 @@ inline lfsr_hash::u128 gen_hash_for_encryption(QByteArrayView textBytes,
 }
 
 template <typename Gens>
-inline std::pair<uint64_t, uint64_t> gen_hash_for_inner_encryption_impl(
-    QByteArrayView textBytes, Gens &gen)
+inline std::pair<uint64_t, uint64_t> gen_hash_for_inner_encryption_impl(QByteArrayView textBytes, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
@@ -573,11 +537,9 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_inner_encryption_impl(
 
     const auto bytesRead = bytes.size();
     {
-        const Salt original_size_salt
-            = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
+        const Salt original_size_salt = Tr::normalize(utils::get_salt<Salt>(bytesRead, blockSize));
         const size_t n = bytesRead / blockSize;
-        const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()),
-                                           bytes.size());
+        const auto &bytes_span = std::span(reinterpret_cast<const std::byte *>(bytes.constData()), bytes.size());
 
         gen.add_salt(original_size_salt);
 
@@ -592,8 +554,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_inner_encryption_impl(
     return hash_enc;
 }
 
-inline lfsr_hash::u128 gen_hash_for_inner_encryption(QByteArrayView textBytes,
-                                                     HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 gen_hash_for_inner_encryption(QByteArrayView textBytes, HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
@@ -606,8 +567,7 @@ inline lfsr_hash::u128 gen_hash_for_inner_encryption(QByteArrayView textBytes,
 inline void request_passwords(QFutureWatcher<QVector<lfsr8::u64>> &watcher, int password_len)
 {
     using namespace password;
-    const int Nw = (password_len * constants::num_of_passwords) / constants::password_len_per_u64
-                   + 1;
+    const int Nw = (password_len * constants::num_of_passwords) / constants::password_len_per_u64 + 1;
     watcher.setFuture(worker->gen_n(pass_gen, Nw));
     watcher.waitForFinished();
     {
@@ -615,16 +575,14 @@ inline void request_passwords(QFutureWatcher<QVector<lfsr8::u64>> &watcher, int 
         // Перед записью нового пула, если старый буфер не пуст,
         // принудительно затираем его остатки.
         if (!pswd_buff->mPasswords.empty()) {
-            security::secureWipe(pswd_buff->mPasswords.data(),
-                                 pswd_buff->mPasswords.size() * sizeof(lfsr8::u64));
+            security::secureWipe(pswd_buff->mPasswords.data(), pswd_buff->mPasswords.size() * sizeof(lfsr8::u64));
         }
         QVector<lfsr8::u64> fresh_passwords = watcher.result();
         pswd_buff->mPasswords.assign(fresh_passwords.cbegin(), fresh_passwords.cend());
 
         // Qt-копия из future больше не нужна — затираем её.
         utils::erase_raw_bytes(fresh_passwords.data(),
-                               static_cast<size_t>(fresh_passwords.size())
-                                   * sizeof(lfsr8::u64));
+                               static_cast<size_t>(fresh_passwords.size()) * sizeof(lfsr8::u64));
         fresh_passwords.clear();
         fresh_passwords.squeeze();
     }
@@ -657,10 +615,8 @@ inline QString try_to_get_password(int len, int level)
         uint32_t low = static_cast<uint32_t>(raw64 & 0xFFFFFFFF);
 
         // Получаем фрагменты в виде QByteArray
-        QByteArray chunk_low = (level == 0) ? encode_u32_simple_level(low)
-                                            : encode_u32_hard_level(low);
-        QByteArray chunk_high = (level == 0) ? encode_u32_simple_level(high)
-                                             : encode_u32_hard_level(high);
+        QByteArray chunk_low = (level == 0) ? encode_u32_simple_level(low) : encode_u32_hard_level(low);
+        QByteArray chunk_high = (level == 0) ? encode_u32_simple_level(high) : encode_u32_hard_level(high);
 
         pswd_buffer.append(QByteArrayView(chunk_low));
         if (pswd_buffer.size() < static_cast<std::size_t>(len)) {
@@ -694,8 +650,7 @@ inline QString try_to_get_password(int len, int level)
     return final_password;
 }
 
-template <typename Gens>
-inline QString generate_storage_name_impl(const lfsr_hash::u128 &hash, Gens &gen)
+template <typename Gens> inline QString generate_storage_name_impl(const lfsr_hash::u128 &hash, Gens &gen)
 {
     using Tr = gen_traits<Gens>;
     using Salt = typename Tr::salt;
@@ -743,8 +698,7 @@ inline QString generate_storage_name_impl(const lfsr_hash::u128 &hash, Gens &gen
     return name;
 }
 
-inline QString generate_storage_name(const lfsr_hash::u128 &hash,
-                                     HashMode mode = HashMode::V4)
+inline QString generate_storage_name(const lfsr_hash::u128 &hash, HashMode mode = HashMode::V4)
 {
     if (mode == HashMode::V4) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
