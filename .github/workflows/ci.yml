@@ -87,7 +87,16 @@ jobs:
           cache: true
 
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+        shell: pwsh
+        run: |
+          $log = & cmake -S . -B build -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" 2>&1 | Out-String
+          $log
+          if ($LASTEXITCODE -ne 0) {
+            $tail = ($log -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 8) -join " | "
+            $tail = $tail -replace '%', '%25' -replace "`r", '' -replace "`n", ' '
+            Write-Host "::error title=configure-failed (QT_ROOT_DIR=$env:QT_ROOT_DIR)::$tail"
+            exit 1
+          }
 
       - name: Build
         run: cmake --build build --config Debug
