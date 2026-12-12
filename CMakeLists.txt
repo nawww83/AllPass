@@ -16,6 +16,12 @@ set(ALLPASS_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
 
 project(AllPass VERSION ${ALLPASS_VERSION} LANGUAGES CXX)
 
+# Windows.h без NOMINMAX определяет макросы min/max, из-за чего ломаются
+# std::min/std::max и std::numeric_limits<T>::max() в utils/.
+if(WIN32)
+    add_compile_definitions(NOMINMAX)
+endif()
+
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
