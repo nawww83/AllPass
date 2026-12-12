@@ -89,12 +89,20 @@ jobs:
       - name: Configure
         shell: pwsh
         run: |
-          Write-Host "::notice::QT_ROOT_DIR=$env:QT_ROOT_DIR"
-          $log = & cmake -S . -B build -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" 2>&1 | Out-String
-          $log
-          if ($LASTEXITCODE -ne 0) {
-            $tail = ($log -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 6) -join " // "
-            Write-Host "::error::$tail"
+          $ErrorActionPreference = "Stop"
+          try {
+            $ver = & cmake --version 2>&1 | Out-String
+            Write-Host "::notice::cmake=$($ver.Split("`n")[0].Trim())"
+            $log = & cmake -S . -B build -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" 2>&1 | Out-String
+            Write-Host $log
+            if ($LASTEXITCODE -ne 0) {
+              $tail = ($log -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 6) -join " // "
+              throw "cmake exit $LASTEXITCODE :: $tail"
+            }
+          }
+          catch {
+            $msg = $_.Exception.Message -replace "`r?`n", " // "
+            Write-Host "::error::$msg"
             exit 1
           }
 
