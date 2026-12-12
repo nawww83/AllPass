@@ -5,11 +5,6 @@
 class CryptoTableItem : public QTableWidgetItem
 {
 public:
-    // Роль для внутреннего доступа к секрету. DisplayRole/EditRole намеренно
-    // отдают только маску, чтобы пароль не попадал в QAccessible/UI Automation,
-    // mimeData и другие стандартные потребители модели.
-    static constexpr int SecretRole = Qt::UserRole + 101;
-
     explicit CryptoTableItem(const QString &text = "");
 
     ~CryptoTableItem() override;
@@ -24,7 +19,9 @@ public:
     QTableWidgetItem *clone() const override;
 
     // Прямой доступ к секрету для сохранения, копирования, показа и редактора.
-    // Возвращает ссылку, чтобы не создавать лишнюю копию plaintext.
+    // Возвращает ссылку: копию в QString создаёт только вызывающий код и сам
+    // её затирает. Через QVariant (роли модели) секрет не отдаётся — там копия
+    // осталась бы в куче после уничтожения QVariant.
     const QString &secret() const { return m_secretData; }
     bool secretIsEmpty() const { return m_secretData.isEmpty(); }
 

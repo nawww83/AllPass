@@ -19,9 +19,12 @@
 #include "collatz_cipher.h"
 #include "crypto_table_item.h"
 #include "global_data.h"
+#include "passitemdelegate.h"
 #include "utils.h"
 #include "utils_global.h"
 #include "version.h"
+
+#include <QLineEdit>
 
 namespace {
 
@@ -276,10 +279,6 @@ void test_crypto_table_item_roles()
     assert(item.secret() == QStringLiteral("S3cret!"));
     assert(!item.secretIsEmpty());
 
-    QString secret = item.data(CryptoTableItem::SecretRole).toString();
-    assert(secret == QStringLiteral("S3cret!"));
-    utils::erase_string(secret);
-
     // Запись через EditRole обновляет секрет, но наружу отдаёт маску.
     item.setData(Qt::EditRole, QStringLiteral("newpass"));
     assert(item.secret() == QStringLiteral("newpass"));
@@ -310,16 +309,31 @@ void test_table_model_roles()
     const QModelIndex index = table.model()->index(0, constants::pswd_column_idx);
     assert(index.data(Qt::DisplayRole).toString() == QStringLiteral("***"));
 
-    QString secret = index.data(CryptoTableItem::SecretRole).toString();
-    assert(secret == QStringLiteral("abc"));
-    utils::erase_string(secret);
+    // Plaintext доступен только через secret(), не через роли модели.
+    auto *crypto = dynamic_cast<CryptoTableItem *>(table.item(0, constants::pswd_column_idx));
+    assert(crypto != nullptr);
+    assert(crypto->secret() == QStringLiteral("abc"));
 
     // Так работает PassEditDelegate::setModelData.
     table.model()->setData(index, QStringLiteral("xyz"), Qt::EditRole);
     assert(table.item(0, constants::pswd_column_idx)->data(Qt::DisplayRole).toString() == QStringLiteral("***"));
-    auto *crypto = dynamic_cast<CryptoTableItem *>(table.item(0, constants::pswd_column_idx));
-    assert(crypto != nullptr);
     assert(crypto->secret() == QStringLiteral("xyz"));
+}
+
+void test_delegate_editor_gets_secret()
+{
+    QTableWidget table(1, 4);
+    table.setItem(0, constants::pswd_column_idx, new CryptoTableItem(QStringLiteral("p@ss")));
+
+    const QModelIndex index = table.model()->index(0, constants::pswd_column_idx);
+    PassEditDelegate delegate;
+    QLineEdit editor;
+    delegate.setEditorData(&editor, index);
+
+    // Plaintext приходит из secret(), а не из роли модели.
+    assert(editor.text() == QStringLiteral("p@ss"));
+
+    editor.clear();
 }
 
 } // namespace
@@ -339,6 +353,7 @@ int main(int argc, char *argv[])
     test_collatz_pin_roundtrip();
     test_crypto_table_item_roles();
     test_table_model_roles();
+    test_delegate_editor_gets_secret();
 
     std::puts("allpass security smoke: OK");
     return 0;

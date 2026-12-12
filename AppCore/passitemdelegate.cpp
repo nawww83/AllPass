@@ -11,6 +11,20 @@
 
 PassEditDelegate::PassEditDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
 
+namespace {
+// Пароль в модели доступен только напрямую у CryptoTableItem: роль модели
+// вернула бы QVariant, чья копия plaintext осталась бы в куче после
+// уничтожения временного QVariant.
+const CryptoTableItem *crypto_item_at(const QModelIndex &index)
+{
+    const auto *table = index.model() ? qobject_cast<const QTableWidget *>(index.model()->parent()) : nullptr;
+    if (!table) {
+        return nullptr;
+    }
+    return dynamic_cast<const CryptoTableItem *>(table->item(index.row(), index.column()));
+}
+} // namespace
+
 // DisplayRole у CryptoTableItem уже содержит маску, поэтому отдельная
 // подмена текста в делегате больше не нужна: базовый initStyleOption()
 // получает только звёздочки.
@@ -95,14 +109,12 @@ QWidget *PassEditDelegate::createEditor(QWidget *parent, const QStyleOptionViewI
 void PassEditDelegate::setEditorData(QWidget *editor, const QModelIndex &index) const
 {
     if (index.column() == constants::pswd_column_idx) {
-        // Редактору нужен настоящий пароль — берём его из внутренней роли,
-        // а не из DisplayRole (там маска).
-        QString value = index.data(CryptoTableItem::SecretRole).toString();
+        // Редактору нужен настоящий пароль; роль модели отдаёт только маску.
         QLineEdit *lineEdit = qobject_cast<QLineEdit *>(editor);
-        if (lineEdit) {
-            lineEdit->setText(value);
+        const CryptoTableItem *crypto = crypto_item_at(index);
+        if (lineEdit && crypto) {
+            lineEdit->setText(crypto->secret());
         }
-        utils::erase_string(value);
     } else {
         QStyledItemDelegate::setEditorData(editor, index);
     }

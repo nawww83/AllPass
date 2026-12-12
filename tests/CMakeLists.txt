@@ -4,6 +4,7 @@
 add_executable(allpass_security_smoke
     security_smoke.cpp
     ${CMAKE_SOURCE_DIR}/AppCore/crypto_table_item.cpp
+    ${CMAKE_SOURCE_DIR}/AppCore/passitemdelegate.cpp
 )
 
 target_include_directories(allpass_security_smoke PRIVATE

@@ -781,7 +781,8 @@ void Widget::copy_to_clipboard()
             if (const auto *crypto = as_crypto_item(item_to_copy))
                 direct_text = crypto->secret();
         } else if (current_index.isValid()) {
-            direct_text = current_index.data(CryptoTableItem::SecretRole).toString();
+            if (const auto *crypto = as_crypto_item(ui->tableWidget->item(current_index.row(), current_index.column())))
+                direct_text = crypto->secret();
         }
     } else if (item_to_copy) {
         direct_text = item_to_copy->text();
@@ -971,9 +972,9 @@ void Widget::update_pass()
         if (const auto *crypto = as_crypto_item(pointers::selected_context_table_item)) {
             has_old_password = !crypto->secretIsEmpty();
         } else {
-            QString old_data = pointers::selected_context_table_item->data(CryptoTableItem::SecretRole).toString();
-            has_old_password = !old_data.isEmpty();
-            utils::erase_string(old_data);
+            // Не наш айтем (в норме пароль всегда CryptoTableItem): у чужого
+            // элемента текст и есть значение.
+            has_old_password = !pointers::selected_context_table_item->text().isEmpty();
         }
 
         if (has_old_password) {
@@ -1025,7 +1026,9 @@ void Widget::show_pass()
         return;
     }
 
-    QString pswd = item->data(CryptoTableItem::SecretRole).toString();
+    QString pswd;
+    if (const auto *crypto = as_crypto_item(item))
+        pswd = crypto->secret();
     if (pswd.isEmpty()) {
         utils::erase_string(pswd);
         pointers::selected_context_table_item = nullptr;
@@ -1710,10 +1713,8 @@ bool Widget::clipboard_source_date(const QString &pasted, QString &source_date) 
         return false;
     }
 
-    QString source_password = source_item->data(CryptoTableItem::SecretRole).toString();
-    const bool source_matches = (source_password == pasted);
-    utils::erase_string(source_password);
-    if (!source_matches) {
+    const auto *source_crypto = as_crypto_item(source_item);
+    if (!source_crypto || source_crypto->secret() != pasted) {
         return false;
     }
 
@@ -1744,7 +1745,9 @@ void Widget::handle_password_date_change(QTableWidgetItem *pswd_item)
 
     // Пароль скопирован из строки этого же хранилища — дата едет вместе с ним.
     // Пустую дату не переносим: в источнике её просто нет.
-    QString pasted = pswd_item->data(CryptoTableItem::SecretRole).toString();
+    QString pasted;
+    if (const auto *crypto = as_crypto_item(pswd_item))
+        pasted = crypto->secret();
     QString source_date;
     const bool from_clipboard = clipboard_source_date(pasted, source_date);
     utils::erase_string(pasted);
