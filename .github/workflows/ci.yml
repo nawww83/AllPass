@@ -87,42 +87,10 @@ jobs:
           cache: true
 
       - name: Configure
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          try {
-            $ver = & cmake --version 2>&1 | Out-String
-            Write-Host "::notice::cmake=$($ver.Split("`n")[0].Trim())"
-            $log = & cmake -S . -B build -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" 2>&1 | Out-String
-            Write-Host $log
-            if ($LASTEXITCODE -ne 0) {
-              $tail = ($log -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 6) -join " // "
-              throw "cmake exit $LASTEXITCODE :: $tail"
-            }
-          }
-          catch {
-            $msg = $_.Exception.Message -replace "`r?`n", " // "
-            Write-Host "::error::$msg"
-            exit 1
-          }
+        run: cmake -S . -B build -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
 
       - name: Build
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          try {
-            $log = & cmake --build build --config Debug 2>&1 | Out-String
-            Write-Host $log
-            if ($LASTEXITCODE -ne 0) {
-              $tail = ($log -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 10) -join " // "
-              throw "build exit $LASTEXITCODE :: $tail"
-            }
-          }
-          catch {
-            $msg = $_.Exception.Message -replace "`r?`n", " // "
-            Write-Host "::error::$msg"
-            exit 1
-          }
+        run: cmake --build build --config Debug
 
       - name: Test
         run: ctest --test-dir build -C Debug --output-on-failure
