@@ -213,7 +213,7 @@ public:
         // 3. Строгая валидация: паддинг для 32-байтного блока обязан быть от 1 до 32,
         // и общий размер данных не может быть меньше этого паддинга
         if (paddingValue < 1 || paddingValue > 32 || decryptedData.size() < paddingValue) {
-            utils::erase_bytes(decryptedData); // Выжигаем мусор в RAM ради безопасности
+            utils::erase_bytes(decryptedData); // Затираем мусор в RAM ради безопасности
             return QByteArray();
         }
 

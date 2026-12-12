@@ -1,21 +1,24 @@
 #include "worker.h"
 #include <QtConcurrent/qtconcurrentrun.h>
+#include <memory>
+#include <utility>
 #include <utils.h>
 
 QFuture<std::shared_ptr<lfsr_rng::Generators>> Worker::seed(lfsr_rng::STATE st)
 {
-    // Делаем копию состояния для потока, так как оригинал затрем
-    lfsr_rng::STATE threadState = st;
+    // Состояние мастера кладём в одну кучную ячейку, которой владеют все
+    // копии лямбды через shared_ptr. Так QtConcurrent не размножает мастер-ключ
+    // по своим внутренним копиям, а после выполнения ячейка затирается.
+    auto threadState = std::make_shared<lfsr_rng::STATE>(std::move(st));
     utils::clear_lfsr_rng_state(st); // Сразу зануляем мастер-ключ в главном потоке
 
-    // Передаем состояние в поток по значению
-    auto f = [threadState]() mutable {
+    auto f = [threadState]() {
         // Выделяем генератор в куче внутри shared_ptr
         auto g = std::make_shared<lfsr_rng::Generators>();
-        g->seed(threadState);
+        g->seed(*threadState);
 
-        // Зануляем временное состояние в куче фонового потока
-        utils::clear_lfsr_rng_state(threadState);
+        // Зануляем состояние в общей кучной ячейке
+        utils::clear_lfsr_rng_state(*threadState);
         return g;
     };
 

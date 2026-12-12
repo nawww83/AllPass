@@ -1,5 +1,7 @@
 #include "passitemdelegate.h"
 #include "constants.h"
+#include "crypto_table_item.h"
+#include "utils.h"
 #include <QLineEdit>
 #include <QToolTip>
 #include <QHelpEvent>
@@ -9,28 +11,9 @@
 
 PassEditDelegate::PassEditDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
 
-void PassEditDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const
-{
-    QStyledItemDelegate::initStyleOption(option, index);
-
-    if (index.column() == constants::pswd_column_idx) {
-        // Получаем QVariant, не переводя его сразу в тяжелый QString
-        QVariant data = index.data(Qt::DisplayRole);
-
-        // Безопасно вычисляем длину без CoW-аллокаций и разделения памяти
-        int passwordLength = 0;
-        if (data.canConvert<QString>()) {
-            passwordLength = data.toString().length();
-        }
-
-        // Если длина корректна, маскируем ее звездочками
-        if (passwordLength > 0) {
-            option->text = QString(passwordLength, '*');
-        } else {
-            option->text = "";
-        }
-    }
-}
+// DisplayRole у CryptoTableItem уже содержит маску, поэтому отдельная
+// подмена текста в делегате больше не нужна: базовый initStyleOption()
+// получает только звёздочки.
 
 void PassEditDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
@@ -112,12 +95,14 @@ QWidget *PassEditDelegate::createEditor(QWidget *parent, const QStyleOptionViewI
 void PassEditDelegate::setEditorData(QWidget *editor, const QModelIndex &index) const
 {
     if (index.column() == constants::pswd_column_idx) {
-        // Читаем пароль
-        QString value = index.data(Qt::DisplayRole).toString();
+        // Редактору нужен настоящий пароль — берём его из внутренней роли,
+        // а не из DisplayRole (там маска).
+        QString value = index.data(CryptoTableItem::SecretRole).toString();
         QLineEdit *lineEdit = qobject_cast<QLineEdit *>(editor);
         if (lineEdit) {
             lineEdit->setText(value);
         }
+        utils::erase_string(value);
     } else {
         QStyledItemDelegate::setEditorData(editor, index);
     }
@@ -128,9 +113,10 @@ void PassEditDelegate::setModelData(QWidget *editor, QAbstractItemModel *model, 
     if (index.column() == constants::pswd_column_idx) {
         QLineEdit *lineEdit = qobject_cast<QLineEdit *>(editor);
         if (lineEdit) {
-            // Сохраняем пароль в обе роли стандартно
-            model->setData(index, lineEdit->text(), Qt::EditRole);
-            model->setData(index, lineEdit->text(), Qt::DisplayRole);
+            // CryptoTableItem сам обновит секрет и уведомит модель.
+            QString value = lineEdit->text();
+            model->setData(index, value, Qt::EditRole);
+            utils::erase_string(value);
         }
     } else {
         QStyledItemDelegate::setModelData(editor, model, index);
@@ -145,6 +131,7 @@ bool PassEditDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view, con
         // Пароль в тултип не попадает: tooltip — это отдельное окно ОС,
         // он виден на скриншотах/записи экрана и доступен другим приложениям.
         // Показываем только подсказку, как получить значение.
+        // DisplayRole здесь — маска; проверки на пустоту достаточно.
         if (!index.data(Qt::DisplayRole).toString().isEmpty()) {
             QWidget *viewport = view ? view->viewport() : nullptr;
             QToolTip::showText(event->globalPos(),

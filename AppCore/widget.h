@@ -310,7 +310,9 @@ public:
     // Возвращает фразу в UTF-8 и сразу очищает поле.
     QByteArray take_phrase()
     {
-        const QByteArray bytes = m_edit->text().toUtf8();
+        QString phrase = m_edit->text();
+        QByteArray bytes = phrase.toUtf8();
+        utils::erase_string(phrase);
         m_edit->clear();
         return bytes;
     }
@@ -318,7 +320,10 @@ public:
 private slots:
     void on_accept()
     {
-        if (m_edit->text().isEmpty()) {
+        QString phrase = m_edit->text();
+        const bool empty = phrase.isEmpty();
+        utils::erase_string(phrase);
+        if (empty) {
             QMessageBox::warning(this, tr("Мастер-фраза"), tr("Мастер-фраза не может быть пустой."));
             m_edit->setFocus();
             return;

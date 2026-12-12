@@ -276,7 +276,7 @@ static bool extract_and_check_hash128(QByteArray &bytes, HashMode mode)
     // Извлекаем хэш из хвоста массива
     std::copy_n(bytes.constData() + hash_offset, hash_size, reinterpret_cast<char *>(&extracted_hash));
 
-    // 2. Выжигаем оригинальный хэш в ОЗУ через нашу надежную erase_bytes.
+    // 2. Затираем оригинальный хэш в ОЗУ через нашу надежную erase_bytes.
     // Передаем указатель точно на начало хэша в хвосте буфера.
     uint8_t *hash_tail_ptr = reinterpret_cast<uint8_t *>(bytes.data() + hash_offset);
     utils::erase_raw_bytes(hash_tail_ptr, hash_size);
@@ -441,13 +441,14 @@ QByteArray do_encode(QByteArray &encoded_string, Encryption &enc, Encryption &en
     for (int q = 0; q < Q; ++q) {                                                                                      \
         QByteArray in(it + q * K, K);                                                                                  \
         crc.append(ns::encode_crc(in));                                                                                \
+        utils::erase_bytes(in);                                                                                        \
     }                                                                                                                  \
     encoded_string.append(crc);                                                                                        \
     if (encoded_string.length() % (K + R) != 0) {                                                                      \
         qDebug() << "CRC encode failure: output size is not a multpile of " << (K + R) << " : "                        \
                  << encoded_string.size() << ", Q: " << Q;                                                             \
         ns::finalize_encryption(enc);                                                                                  \
-        utils::erase_bytes(encoded_string); /* Выжигаем при ошибке */                                 \
+        utils::erase_bytes(encoded_string); /* Затираем при ошибке */                                 \
         utils::erase_bytes(crc);                                                                                       \
         return {};                                                                                                     \
     }                                                                                                                  \
@@ -467,7 +468,7 @@ QByteArray do_encode(QByteArray &encoded_string, Encryption &enc, Encryption &en
     ns::finalize_encryption(enc);                                                                                      \
     ns::finalize_encryption(enc_inner);                                                                                \
                                                                                                                        \
-    /* Жестко выжигаем оригинальный буфер открытого текста, */           \
+    /* Жестко затираем оригинальный буфер открытого текста, */           \
     /* который был дополнен и модифицирован внутри do_encode */                  \
     utils::erase_bytes(encoded_string);                                                                                \
                                                                                                                        \
@@ -526,7 +527,7 @@ template <int version> QByteArray do_decode(QByteArray &data, Encryption &dec, E
     /* Дешифруем извлеченный CRC на чистом состоянии генераторов */                                        \
     crc = utils::xor_data_by_seed(crc, seed2);                                                                                                             \
                                                                                                                                                            \
-    /* Физически выжигаем и отсекаем блок CRC с самого конца массива decrypted */                         \
+    /* Физически затираем и отсекаем блок CRC с самого конца массива decrypted */                         \
     uint8_t *crc_clear_ptr = reinterpret_cast<uint8_t *>(decrypted.data()) + decrypted_crc_offset;                                                         \
     utils::erase_raw_bytes(crc_clear_ptr, single_crc_block_len);                                                                                           \
     decrypted.resize(decrypted_crc_offset);                                                                                                                \
@@ -646,14 +647,27 @@ bool StorageManager::SaveToStorage(const QTableWidget *const ro_table, bool save
 
     for (int row = 0; row < ro_table->rowCount(); ++row) {
         for (int col = 0; col < ro_table->columnCount(); ++col) {
-            if (ro_table->item(row, col)) {
-                const QString &txt = ro_table->item(row, col)->text();
-                if (txt.isEmpty()) {
-                    packed_data_bytes.append(empty_byte);
+            const QTableWidgetItem *cell = ro_table->item(row, col);
+            if (cell) {
+                if (col == constants::pswd_column_idx) {
+                    // DisplayRole у пароля — маска, сохранять нужно secret().
+                    const auto *crypto = dynamic_cast<const CryptoTableItem *>(cell);
+                    if (!crypto || crypto->secretIsEmpty()) {
+                        packed_data_bytes.append(empty_byte);
+                    } else {
+                        QByteArray cell_bytes = crypto->secret().toUtf8();
+                        packed_data_bytes.append(cell_bytes);
+                        utils::erase_bytes(cell_bytes);
+                    }
                 } else {
-                    QByteArray cell_bytes = txt.toUtf8();
-                    packed_data_bytes.append(cell_bytes);
-                    utils::erase_bytes(cell_bytes);
+                    const QString txt = cell->text();
+                    if (txt.isEmpty()) {
+                        packed_data_bytes.append(empty_byte);
+                    } else {
+                        QByteArray cell_bytes = txt.toUtf8();
+                        packed_data_bytes.append(cell_bytes);
+                        utils::erase_bytes(cell_bytes);
+                    }
                 }
             } else {
                 packed_data_bytes.append(empty_byte);
@@ -799,7 +813,7 @@ Loading_Errors StorageManager::LoadFromStorage(QTableWidget *const wr_table, Fil
         // 1. Извлекаем строку версии из константной памяти оригинального массива
         QString read_version = QString::fromUtf8(raw_data.constData() + version_start_offset, version_len);
 
-        // 2. Выжигаем текстовый маркер версии прямо в физической памяти ОЗУ
+        // 2. Затираем текстовый маркер версии прямо в физической памяти ОЗУ
         uint8_t *version_tail_ptr = reinterpret_cast<uint8_t *>(raw_data.data()) + version_start_offset;
         utils::erase_raw_bytes(version_tail_ptr, version_len);
 
@@ -882,6 +896,7 @@ Loading_Errors StorageManager::LoadFromStorage(QTableWidget *const wr_table, Fil
                 }
 
                 wr_table->setItem(current_row, current_col, item);
+                utils::erase_string(final_str);
             }
 
             utils::erase_bytes(accumulated_cell);
@@ -912,6 +927,7 @@ Loading_Errors StorageManager::LoadFromStorage(QTableWidget *const wr_table, Fil
         }
 
         wr_table->setItem(current_row, current_col, item);
+        utils::erase_string(final_str);
     }
     utils::erase_bytes(accumulated_cell);
     utils::erase_bytes(decoded_data_bytes);

@@ -9,15 +9,20 @@ CryptoTableItem::CryptoTableItem(const QString &text) : QTableWidgetItem()
 
 CryptoTableItem::~CryptoTableItem()
 {
-    // Принудительно выжигаем секретные данные при удалении строки/ячейки
+    // Принудительно затираем секретные данные при удалении строки/ячейки
     utils::erase_string(m_secretData);
 }
 
 QVariant CryptoTableItem::data(int role) const
 {
     if (role == Qt::DisplayRole || role == Qt::EditRole) {
-        // Возвращаем копию. Благодаря защите, внешние методы (делегат, буфер)
-        // не смогут занулить внутренности самого айтема.
+        // Наружу — только маска. Реальный пароль остаётся в m_secretData
+        // и доступен исключительно через SecretRole/secret().
+        return QVariant(QString(m_secretData.size(), QChar('*')));
+    }
+    if (role == SecretRole) {
+        // Возвращаем отсоединённую копию: вызывающий код обязан затереть её
+        // после использования, но не сможет повредить сам айтем.
         QString returnStr = m_secretData;
         returnStr.detach();
         return QVariant(returnStr);
@@ -27,7 +32,10 @@ QVariant CryptoTableItem::data(int role) const
 
 void CryptoTableItem::setData(int role, const QVariant &value)
 {
-    if (role == Qt::DisplayRole || role == Qt::EditRole) {
+    // DisplayRole тоже направляем в секрет: стандартный путь Qt
+    // (setText/setData(DisplayRole)) не должен складывать plaintext
+    // в базовый QTableWidgetItem, откуда он утёк бы наружу.
+    if (role == Qt::DisplayRole || role == Qt::EditRole || role == SecretRole) {
         QString newText = value.toString();
 
         // То же значение — не изменение: Qt в этом случае тоже молчит.
@@ -60,7 +68,7 @@ QTableWidgetItem *CryptoTableItem::clone() const
 
 void CryptoTableItem::setSecretText(const QString &text)
 {
-    // Старый секрет выжигаем перед перезаписью
+    // Старый секрет затираем перед перезаписью
     utils::erase_string(m_secretData);
 
     m_secretData = text;

@@ -2,6 +2,7 @@
 #define GLOBAL_DATA_H
 
 #include <QMutex>
+#include <QMutexLocker>
 #include <QVector>
 #include "constants.h"
 #include "key.h"
@@ -14,6 +15,19 @@ struct PasswordBuffer
 {
     QVector<lfsr8::u64> mPasswords;
     mutable QMutex mMutex;
+
+    ~PasswordBuffer()
+    {
+        // Пул неиспользованных паролей — это готовая энтропия для генератора.
+        // Затираем всё, что осталось к моменту выхода.
+        QMutexLocker locker(&mMutex);
+        if (!mPasswords.isEmpty()) {
+            utils::erase_raw_bytes(mPasswords.data(),
+                                   static_cast<size_t>(mPasswords.size())
+                                       * sizeof(lfsr8::u64));
+        }
+        QVector<lfsr8::u64>().swap(mPasswords);
+    }
 };
 
 struct PinCode
@@ -21,6 +35,9 @@ struct PinCode
     std::array<int, constants::pin_code_len> mPinCode;
 
     PinCode() { mPinCode.fill(-1); }
+
+    // Копии PIN-кода не должны доживать до освобождения стека незатёртыми.
+    ~PinCode() { clear(); }
 
     PinCode(const PinCode &other) = default;
     PinCode &operator=(const PinCode &other) = default;

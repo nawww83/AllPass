@@ -51,20 +51,61 @@ inline void erase_raw_bytes(void *b, std::size_t len)
 #endif
 }
 
-// Функция очистки QByteArray
-// Для локальных, изолированных объектов QByteArray, которыми владеет текущая функция.
+// Функция очистки QByteArray.
+// Затирает текущее содержимое (size()), а не весь выделенный блок.
+// В Qt 6 capacity() включает свободное место в начале (freeSpaceAtBegin),
+// поэтому затирать capacity() байт от data() нельзя: data() может указывать
+// на середину блока, и запись выйдет за его границы.
+// detach() вызывается явно: если буфер разделяемый (COW), затирается только
+// копия текущего объекта, а другие владельцы сохраняют свои данные.
 inline void erase_bytes(QByteArray &b)
 {
-    erase_raw_bytes(reinterpret_cast<uint8_t *>(b.data()), b.size());
+    b.detach();
+    erase_raw_bytes(reinterpret_cast<uint8_t *>(b.data()),
+                    static_cast<size_t>(b.size()));
     QByteArray().swap(b);
 }
 
-// Функция гарантированной очистки QString (UTF-16)
+// Функция гарантированной очистки QString (UTF-16).
+// Аналогично erase_bytes(): только текущие символы, без capacity().
 inline void erase_string(QString &str)
 {
+    str.detach();
     size_t total_bytes = static_cast<size_t>(str.size()) * sizeof(char16_t);
     erase_raw_bytes(reinterpret_cast<uint8_t *>(str.data()), total_bytes);
     QString().swap(str);
+}
+
+// Затирает хвост QByteArray и только потом уменьшает размер.
+// Нужен там, где строка укорачивается: resize()/chop() не очищают
+// отброшенные байты, и они остаются в выделенном блоке.
+inline void erase_bytes_tail(QByteArray &b, qsizetype keep)
+{
+    if (keep < 0)
+        keep = 0;
+    if (keep >= b.size())
+        return;
+
+    b.detach();
+    const qsizetype tail = b.size() - keep;
+    erase_raw_bytes(reinterpret_cast<uint8_t *>(b.data()) + keep,
+                    static_cast<size_t>(tail));
+    b.resize(keep);
+}
+
+// То же для QString: затирает отброшенные символы перед уменьшением размера.
+inline void erase_string_tail(QString &str, qsizetype keep)
+{
+    if (keep < 0)
+        keep = 0;
+    if (keep >= str.size())
+        return;
+
+    str.detach();
+    const qsizetype tail = str.size() - keep;
+    erase_raw_bytes(reinterpret_cast<uint8_t *>(str.data()) + keep * sizeof(QChar),
+                    static_cast<size_t>(tail) * sizeof(QChar));
+    str.resize(keep);
 }
 
 // Инициализация состояния генератора ПСЧ
@@ -162,7 +203,7 @@ inline uint32_t seed_from_bytes_pop_back(QByteArray &data)
     seed = static_cast<uint32_t>(src_ptr[0]) | (static_cast<uint32_t>(src_ptr[1]) << 8)
            | (static_cast<uint32_t>(src_ptr[2]) << 16) | (static_cast<uint32_t>(src_ptr[3]) << 24);
 
-    // 3. ГАРАНТИРОВАННО выжигаем извлекаемый сид в ОЗУ перед обрезкой массива.
+    // 3. ГАРАНТИРОВАННО затираем извлекаемый сид в ОЗУ перед обрезкой массива.
     // Используем системно-защищенный erase_bytes вместо ручного std::memset/цикла.
     uint8_t *tail_ptr = reinterpret_cast<uint8_t *>(data.data()) + seed_offset;
     utils::erase_raw_bytes(tail_ptr, seed_size);
@@ -219,7 +260,7 @@ inline QByteArray xor_data_by_seed(const QByteArray &data, uint32_t seed)
         counter++;
     }
 
-    // 3. Гарантированно выжигаем ключевой материал в RAM перед выходом
+    // 3. Гарантированно затираем ключевой материал в RAM перед выходом
     utils::erase_bytes(stateBuffer);
     utils::erase_bytes(currentGammaBlock);
     utils::erase_raw_bytes(reinterpret_cast<uint8_t *>(&seed), sizeof(seed));
@@ -249,7 +290,7 @@ inline void padd(QByteArray &data)
     // Копируем исходные конфиденциальные данные
     std::memcpy(clean_padded_buffer.data(), data.constData(), old_size);
 
-    // Жестко выжигаем старый незануленный буфер в куче перед заменой
+    // Жестко затираем старый незануленный буфер в куче перед заменой
     utils::erase_bytes(data);
 
     // Подменяем буфер и выставляем ISO-маркер 0x80

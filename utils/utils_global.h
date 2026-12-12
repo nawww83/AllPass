@@ -74,8 +74,9 @@ inline void set_global_pin(const PinCode &pin)
     QString encryptedB64 = CollatzCipher256::encrypt(rawPinBytes, global_session_salt);
     encrypted_raw_pin = encryptedB64.toUtf8();
 
-    // Теперь мы можем честно затереть этот буфер
+    // Теперь мы можем честно затереть эти буферы
     utils::erase_bytes(rawPinBytes);
+    utils::erase_string(encryptedB64);
 }
 
 inline QByteArray get_global_pin_decrypted()
@@ -86,8 +87,9 @@ inline QByteArray get_global_pin_decrypted()
     }
 
     // Расшифровываем ПИН-код сеансовой солью на долю секунды
-    QByteArray decryptedPin = CollatzCipher256::decrypt(QString::fromUtf8(encrypted_raw_pin),
-                                                        global_session_salt);
+    QString encryptedB64 = QString::fromUtf8(encrypted_raw_pin);
+    QByteArray decryptedPin = CollatzCipher256::decrypt(encryptedB64, global_session_salt);
+    utils::erase_string(encryptedB64);
 
     // Возвращаем сырые байты (вызывающий код обязан очистить их после использования!)
     return decryptedPin;
@@ -99,6 +101,9 @@ inline void back_up_pin()
 
     // Проверяем, что ПИН-код был успешно инициализирован в сессии
     if (!hashed_pin_verify.isEmpty() && !encrypted_raw_pin.isEmpty()) {
+        // Старый бэкап (если был) больше не нужен — затираем перед заменой.
+        utils::erase_bytes(old_hashed_pin_verify);
+        utils::erase_bytes(old_encrypted_raw_pin);
         old_hashed_pin_verify = hashed_pin_verify;
         old_encrypted_raw_pin = encrypted_raw_pin;
     }
@@ -110,9 +115,24 @@ inline void restore_pin()
 
     // Проверяем, что в бэкапе есть сохраненные данные
     if (!old_hashed_pin_verify.isEmpty() && !old_encrypted_raw_pin.isEmpty()) {
+        // Текущий (новый) ПИН-код отменённой операции затираем.
+        utils::erase_bytes(hashed_pin_verify);
+        utils::erase_bytes(encrypted_raw_pin);
         hashed_pin_verify = old_hashed_pin_verify;
         encrypted_raw_pin = old_encrypted_raw_pin;
     }
+}
+
+/// Очистка сеансового PIN-состояния. Вызывается при штатном выходе.
+inline void clear_pin_session()
+{
+    using namespace password;
+
+    utils::erase_bytes(hashed_pin_verify);
+    utils::erase_bytes(encrypted_raw_pin);
+    utils::erase_bytes(old_hashed_pin_verify);
+    utils::erase_bytes(old_encrypted_raw_pin);
+    utils::erase_bytes(global_session_salt);
 }
 
 // Безопасная проверка введенного ПИН-кода на соответствие хэшу сессии
@@ -408,7 +428,7 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(const QByteArray
                 hash.second ^= inner_hash.second;
             }
         }
-        // Гарантированно выжигаем локальный рабочий буфер
+        // Гарантированно затираем локальный рабочий буфер
         utils::erase_bytes(bytes);
     }
     return hash;
@@ -665,7 +685,9 @@ inline QString try_to_get_password(int len, int level)
     }
 
     if (pswd_buffer.size() > len) {
-        pswd_buffer.resize(len);
+        // resize() только уменьшит size, но не сотрёт отброшенные байты.
+        // Поэтому сначала затираем хвост, и лишь потом обрезаем.
+        utils::erase_bytes_tail(pswd_buffer, len);
     }
 
     // Создаем строку Qt в самый последний момент

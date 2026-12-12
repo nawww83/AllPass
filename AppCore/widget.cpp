@@ -4,6 +4,7 @@
 
 #include "widget.h"
 
+#include <memory>
 #include <random>
 
 #include <QClipboard>
@@ -56,6 +57,26 @@ static int g_table_is_loading = false;
 static int g_use_usb_token = false;
 Q_GLOBAL_STATIC(QVector<QByteArray>, g_usb_hashes);
 Q_GLOBAL_STATIC(StorageManager, storage_manager);
+
+namespace {
+// Владелец пароля для таймера буфера обмена: затирает строку, даже если
+// таймер удалён раньше срока (новое копирование, закрытие окна).
+struct SecretStringDeleter
+{
+    void operator()(QString *s) const
+    {
+        if (s) {
+            utils::erase_string(*s);
+            delete s;
+        }
+    }
+};
+
+const CryptoTableItem *as_crypto_item(const QTableWidgetItem *item)
+{
+    return dynamic_cast<const CryptoTableItem *>(item);
+}
+} // namespace
 
 QString current_keyboard_layout_code()
 {
@@ -623,6 +644,16 @@ Widget::Widget(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
 
 Widget::~Widget()
 {
+    // Состояние генератора позволяет воспроизвести поток паролей,
+    // поэтому не оставляем его жить до статической деструкции.
+    password::pass_gen.reset();
+
+    // Хэши USB-токенов тоже больше не нужны.
+    for (QByteArray &h : *g_usb_hashes) {
+        utils::erase_raw_bytes(reinterpret_cast<uint8_t *>(h.data()), h.size());
+    }
+    g_usb_hashes->clear();
+
     delete ui;
 }
 
@@ -732,17 +763,33 @@ void Widget::copy_to_clipboard()
         item_to_copy = ui->tableWidget->item(current_index.row(), current_index.column());
     }
 
-    QString direct_text;
     int target_column = -1;
-
-    if (item_to_copy) {
-        direct_text = item_to_copy->data(Qt::DisplayRole).toString();
+    if (item_to_copy)
         target_column = item_to_copy->column();
+    else if (current_index.isValid())
+        target_column = current_index.column();
+
+    if (target_column < 0) {
+        pointers::selected_context_table_item = nullptr;
+        return;
+    }
+
+    QString direct_text;
+    if (target_column == constants::pswd_column_idx) {
+        // Пароль берём из внутренней роли: DisplayRole — маска.
+        if (item_to_copy) {
+            if (const auto *crypto = as_crypto_item(item_to_copy))
+                direct_text = crypto->secret();
+        } else if (current_index.isValid()) {
+            direct_text = current_index.data(CryptoTableItem::SecretRole).toString();
+        }
+    } else if (item_to_copy) {
+        direct_text = item_to_copy->text();
     } else if (current_index.isValid()) {
         direct_text = current_index.data(Qt::DisplayRole).toString();
-        target_column = current_index.column();
     }
     direct_text.detach();
+
     if (direct_text.isEmpty() && !item_to_copy) {
         pointers::selected_context_table_item = nullptr;
         return;
@@ -770,6 +817,12 @@ void Widget::copy_to_clipboard()
     if (target_column == constants::pswd_column_idx) {
         clipboard->setText(direct_text);
 
+        // Таймеру нужен пароль для сверки с буфером ОС. Держим его в
+        // shared_ptr с затирающим deleter'ом: даже если таймер будет удалён
+        // раньше срока, строка не освободится незатёртой.
+        auto secret = std::shared_ptr<QString>(new QString(direct_text), SecretStringDeleter{});
+        utils::erase_string(direct_text);
+
         QModelIndex modelIndex =
             item_to_copy ? ui->tableWidget->model()->index(item_to_copy->row(), item_to_copy->column()) : current_index;
 
@@ -785,12 +838,20 @@ void Widget::copy_to_clipboard()
         elapsedTimer.start();
 
         connect(timer, &QTimer::timeout, this,
-                [this, pIndex, clipboard, timer, timeoutMs, elapsedTimer, direct_text]() mutable {
+                [this, pIndex, clipboard, timer, timeoutMs, elapsedTimer, secret]() mutable {
+                    const QString &secret_text = *secret;
+
                     // Если строку/ячейку удалили посреди работы таймера
                     if (!pIndex.isValid()) {
-                        // 1. Проверяем, совпадает ли текущий текст в буфере ОС с нашим паролем
-                        if (clipboard->text() == direct_text) {
-                            clipboard->clear(); // Намертво выжигаем пароль из памяти операционной системы!
+                        // 1. Проверяем, совпадает ли текущий текст в буфере ОС с нашим
+                        // паролем
+                        QString clipboard_text = clipboard->text();
+                        const bool same = (clipboard_text == secret_text);
+                        utils::erase_string(clipboard_text);
+
+                        if (same) {
+                            clipboard->clear(); // Намертво затираем пароль из памяти
+                                                // операционной системы!
 
                             if (this->isActiveWindow()) {
                                 QMessageBox::information(this, tr("Безопасность"),
@@ -798,8 +859,8 @@ void Widget::copy_to_clipboard()
                             }
                         }
 
-                        // 2. Выжигаем локальную переменную пароля внутри самой лямбды
-                        utils_global::erase_string(direct_text);
+                        // 2. Затираем строку пароля внутри самой лямбды
+                        utils::erase_string(*secret);
 
                         timer->stop();
                         timer->deleteLater();
@@ -842,16 +903,18 @@ void Widget::copy_to_clipboard()
                         highlight_pswd(ui->tableWidget, pIndex.row(), QDate::currentDate());
 
                         QString current_clipboard_text = clipboard->text();
+                        const bool same = (current_clipboard_text == secret_text);
+                        utils::erase_string(current_clipboard_text);
 
-                        if (current_clipboard_text == direct_text) {
+                        if (same) {
                             clipboard->clear();
                             if (this->isActiveWindow()) {
                                 QMessageBox::information(this, tr("Безопасность"), tr("Буфер обмена очищен."));
                             }
                         }
 
-                        // ЕДИНСТВЕННОЕ И ПРАВИЛЬНОЕ ЗАНУЛЕНИЕ: Выжигаем пароль, когда таймер отстрелялся
-                        utils_global::erase_string(direct_text);
+                        // Затираем пароль, когда таймер отстрелялся
+                        utils::erase_string(*secret);
                     }
                 });
 
@@ -903,17 +966,22 @@ void Widget::update_pass()
 
     if (pointers::selected_context_table_item->column() == constants::pswd_column_idx) {
 
-        // Безопасно читаем старый пароль для проверки на пустоту
-        QString old_data = pointers::selected_context_table_item->data(Qt::DisplayRole).toString();
-        old_data.detach();
-        if (!old_data.isEmpty()) {
-            if (!question_message_box(tr("Замена текущего пароля новым"),
-                                      tr("Вы действительно хотите заменить выделенный пароль новым?"))) {
-                utils::erase_string(old_data); // Затираем временную копию старого пароля
+        // Проверяем старый пароль на пустоту без копирования plaintext.
+        bool has_old_password = false;
+        if (const auto *crypto = as_crypto_item(pointers::selected_context_table_item)) {
+            has_old_password = !crypto->secretIsEmpty();
+        } else {
+            QString old_data = pointers::selected_context_table_item->data(CryptoTableItem::SecretRole).toString();
+            has_old_password = !old_data.isEmpty();
+            utils::erase_string(old_data);
+        }
+
+        if (has_old_password) {
+            if (!question_message_box(tr("Замена текущего пароля новым"), tr("Вы действительно хотите заменить "
+                                                                             "выделенный пароль новым?"))) {
                 return;
             }
         }
-        utils::erase_string(old_data); // Очищаем старый пароль из RAM, если пользователь согласился
 
         const int pass_level = ui->cmbbx_password_level->currentIndex();
 
@@ -936,10 +1004,10 @@ void Widget::update_pass()
         // программа: спрашивать «оставить прежнюю?» при нажатой кнопке
         // «Обновить пароль» бессмысленно.
         QScopedValueRollback<bool> date_guard(mDateManagedByApp, true);
-        pointers::selected_context_table_item->setData(Qt::DisplayRole, pswd);
+        // Секрет записывается только через EditRole; DisplayRole — маска.
         pointers::selected_context_table_item->setData(Qt::EditRole, pswd);
 
-        // Принудительно выжигаем нулями локальную копию
+        // Принудительно затираем нулями локальную копию
         // переменной pswd в стеке UI-потока перед выходом из функции!
         utils::erase_string(pswd);
 
@@ -957,7 +1025,7 @@ void Widget::show_pass()
         return;
     }
 
-    QString pswd = item->data(Qt::DisplayRole).toString();
+    QString pswd = item->data(CryptoTableItem::SecretRole).toString();
     if (pswd.isEmpty()) {
         utils::erase_string(pswd);
         pointers::selected_context_table_item = nullptr;
@@ -1649,7 +1717,7 @@ bool Widget::clipboard_source_date(const QString &pasted, QString &source_date) 
         return false;
     }
 
-    QString source_password = source_item->data(Qt::DisplayRole).toString();
+    QString source_password = source_item->data(CryptoTableItem::SecretRole).toString();
     const bool source_matches = (source_password == pasted);
     utils::erase_string(source_password);
     if (!source_matches) {
@@ -1683,7 +1751,7 @@ void Widget::handle_password_date_change(QTableWidgetItem *pswd_item)
 
     // Пароль скопирован из строки этого же хранилища — дата едет вместе с ним.
     // Пустую дату не переносим: в источнике её просто нет.
-    QString pasted = pswd_item->data(Qt::DisplayRole).toString();
+    QString pasted = pswd_item->data(CryptoTableItem::SecretRole).toString();
     QString source_date;
     const bool from_clipboard = clipboard_source_date(pasted, source_date);
     utils::erase_string(pasted);
@@ -1941,7 +2009,7 @@ void Widget::convert_legacy_storage()
     const QTableWidget *const table = ui->tableWidget;
     const bool converted = storage_manager->ConvertToCurrentFormat(table, enc, dec, enc_inner, dec_inner);
 
-    // Хэши исправленного формата больше не нужны — выжигаем их.
+    // Хэши исправленного формата больше не нужны — затираем их.
     utils::clear_lfsr_hash(mConversionEnc);
     utils::clear_lfsr_hash(mConversionInner);
 
@@ -1998,9 +2066,10 @@ void Widget::btn_recover_from_backup_clicked()
     }
     PinCode pin{dialog.get_secure_pin()};
     dialog.clear_pin();
-    if (!utils_global::check_pin(pin)) {
+    const bool pin_ok = utils_global::check_pin(pin);
+    pin.clear();
+    if (!pin_ok) {
         warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Введен неверный пин-код. Изменений не будет."));
-        pin.clear();
         return;
     }
 
@@ -2082,11 +2151,12 @@ void Widget::btn_create_usb_key_clicked()
     }
     PinCode pin{dialog.get_secure_pin()};
     dialog.clear_pin();
-    if (!utils_global::check_pin(pin)) {
+    const bool pin_ok = utils_global::check_pin(pin);
+    pin.clear();
+    if (!pin_ok) {
         warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Введен неверный пин-код."));
         return;
     }
-    pin.clear();
 
     // Имя ключа хранится в токене как есть, без фиксированного поля, поэтому
     // ограничение — только разумный предел интерфейса. Раньше имя молча
@@ -2180,7 +2250,7 @@ void Widget::btn_create_usb_key_clicked()
     QByteArray data;
     data.reserve(3 * sizeof(lfsr_hash::u128) + tmp4.size() + 32);
 
-    // 2. Последовательно добавляем хэши и сразу выжигаем промежуточную память
+    // 2. Последовательно добавляем хэши и сразу затираем промежуточную память
     data.append(utils::lfsr_hash_to_bytes(hash_storage));
     data.append(utils::lfsr_hash_to_bytes(hash_enc));
     data.append(utils::lfsr_hash_to_bytes(hash_inn_enc));
@@ -2236,9 +2306,10 @@ void Widget::btn_clear_table_clicked()
     }
     PinCode pin{dialog.get_secure_pin()};
     dialog.clear_pin();
-    if (!utils_global::check_pin(pin)) {
+    const bool pin_ok = utils_global::check_pin(pin);
+    pin.clear();
+    if (!pin_ok) {
         warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Введен неверный пин-код. Изменений не будет."));
-        pin.clear();
         return;
     }
     ui->searchLineEdit->clear();

@@ -149,7 +149,7 @@ UsbDeviceDetails getUsbDetails(const QStorageInfo &storage)
         details.vid.detach();
         details.pid.detach();
 
-        // --- КРИТИЧЕСКОЕ ВЫЖИГАНИЕ ПРОМЕЖУТОЧНОЙ ПАМЯТИ В RAM ---
+        // --- КРИТИЧЕСКОЕ ЗАТИРАНИЕ ПРОМЕЖУТОЧНОЙ ПАМЯТИ В RAM ---
         rawVidHex.detach();
         rawPidHex.detach();
         vendorName.detach();
@@ -349,7 +349,7 @@ static QVector<QByteArray> read_tokens(const QString &root_path)
                 // Добавляем токен в вектор
                 tokens.append(base64Bytes);
 
-                // Гарантированно выжигаем локальную переменную
+                // Гарантированно затираем локальную переменную
                 utils::erase_bytes(base64Bytes);
             }
         }
@@ -446,7 +446,7 @@ UsbStorages::UsbStorages(std::string_view pin, const QString &token_name, const 
 
 UsbStorages::~UsbStorages()
 {
-    // 1. Принудительно изолируем конфиденциальные контейнеры перед выжиганием.
+    // 1. Принудительно изолируем конфиденциальные контейнеры перед затиранием.
     // Это гарантирует, что erase_bytes/erase_string очистят монопольные буферы
     // и никогда не повредят общую память интерфейса Qt!
     m_data.detach();
@@ -587,7 +587,7 @@ void UsbStorages::saveKey()
     // Преобразуем строку токена в чистый однобайтовый ASCII-массив для записи на диск
     QByteArray usb_key_bytes = usb_key.toUtf8();
 
-    // КРИТИЧЕСКАЯ ОЧИСТКА: Нам больше не нужна Unicode-строка в куче, выжигаем её на месте
+    // КРИТИЧЕСКАЯ ОЧИСТКА: Нам больше не нужна Unicode-строка в куче, затираем её на месте
     usb_key.detach();
     utils::erase_string(usb_key);
 
@@ -608,7 +608,7 @@ void UsbStorages::saveKey()
         QMessageBox::warning(this, tr("Ошибка файла"), tr("Крипто-токен не может быть записан на носитель."));
     }
 
-    // 3. Гарантированно выжигаем ASCII-копию токена в куче системными нулями
+    // 3. Гарантированно затираем ASCII-копию токена в куче системными нулями
     utils::erase_bytes(usb_key_bytes);
 
     m_save_keyButton->setEnabled(true);
@@ -658,7 +658,7 @@ void UsbStorages::refreshDrives()
             itemText.detach();
             m_driveListWidget->addItem(itemText);
 
-            // --- ГАРАНТИРОВАННОЕ ВЫЖИГАНИЕ ВРЕМЕННЫХ СТРОК ИЗ КУЧИ ---
+            // --- ГАРАНТИРОВАННОЕ ЗАТИРАНИЕ ВРЕМЕННЫХ СТРОК ИЗ КУЧИ ---
             fsTypeStr.detach();
             rootPathStr.detach();
             itemText.detach();
@@ -740,7 +740,7 @@ void UsbStorages::onDriveSelected(int index)
     resultText.detach();
     m_serialLabel->setHtml(resultText);
 
-    // ГАРАНТИРОВАННОЕ ВЫЖИГАНИЕ: Полностью уничтожаем текстовый шаблон соли в RAM системными нулями
+    // ГАРАНТИРОВАННОЕ ЗАТИРАНИЕ: Полностью уничтожаем текстовый шаблон соли в RAM системными нулями
     utils::erase_string(resultText);
 }
 

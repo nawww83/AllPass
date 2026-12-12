@@ -120,5 +120,10 @@ int main(int argc, char *argv[])
     Widget w;
     w.show();
     splash.finish(&w);
-    return a.exec();
+
+    const int exit_code = a.exec();
+
+    // Штатный выход: затираем сеансовое PIN-состояние.
+    utils_global::clear_pin_session();
+    return exit_code;
 }
