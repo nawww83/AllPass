@@ -11,6 +11,7 @@
 #include "stream_cipher.h"
 #include "worker.h"
 #include <array>
+#include <chrono>
 #include <vector>
 
 struct PasswordBuffer
@@ -101,6 +102,10 @@ inline QByteArray encrypted_raw_pin;   // Сам ПИН-код, зашифров
 // Переменные для резервного копирования (бэкапа):
 inline QByteArray old_hashed_pin_verify;
 inline QByteArray old_encrypted_raw_pin;
+
+// Защита от подбора PIN: число неудачных проверок и момент снятия блокировки.
+inline int pin_failed_attempts = 0;
+inline std::chrono::steady_clock::time_point pin_locked_until{};
 
 } // namespace password
 

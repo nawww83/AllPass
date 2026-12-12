@@ -265,6 +265,26 @@ static void critical_message_box(const QString &title, const QString &message)
     mb.exec();
 }
 
+// Сообщение после неудачной проверки PIN: либо сколько попыток осталось,
+// либо сколько ждать до снятия блокировки после серии ошибок.
+static void show_pin_failure(const QString &suffix = QString())
+{
+    QString text;
+    const int lock_left = utils_global::pin_lockout_remaining_sec();
+    if (lock_left > 0) {
+        text = QString::fromUtf8("Слишком много неверных попыток. Повторите через %1 с.").arg(lock_left);
+    } else {
+        const int attempts_left = utils_global::pin_attempts_left();
+        text = attempts_left > 0
+                   ? QString::fromUtf8("Введен неверный пин-код. Осталось попыток: %1.").arg(attempts_left)
+                   : QString::fromUtf8("Введен неверный пин-код.");
+    }
+    if (!suffix.isEmpty()) {
+        text += QLatin1Char(' ') + suffix;
+    }
+    warning_message_box(QString(), text);
+}
+
 // Очистить содержимое таблицы, сохраняя ее структуру.
 static void clear_table(QTableWidget *widget)
 {
@@ -2065,7 +2085,7 @@ void Widget::btn_recover_from_backup_clicked()
     const bool pin_ok = utils_global::check_pin(pin);
     pin.clear();
     if (!pin_ok) {
-        warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Введен неверный пин-код. Изменений не будет."));
+        show_pin_failure(QString::fromUtf8("Изменений не будет."));
         return;
     }
 
@@ -2150,7 +2170,7 @@ void Widget::btn_create_usb_key_clicked()
     const bool pin_ok = utils_global::check_pin(pin);
     pin.clear();
     if (!pin_ok) {
-        warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Введен неверный пин-код."));
+        show_pin_failure();
         return;
     }
 
@@ -2302,7 +2322,7 @@ void Widget::btn_clear_table_clicked()
     const bool pin_ok = utils_global::check_pin(pin);
     pin.clear();
     if (!pin_ok) {
-        warning_message_box(QString::fromUtf8(""), QString::fromUtf8("Введен неверный пин-код. Изменений не будет."));
+        show_pin_failure(QString::fromUtf8("Изменений не будет."));
         return;
     }
     ui->searchLineEdit->clear();

@@ -4,6 +4,8 @@
 #include <QCryptographicHash>
 #include <QRandomGenerator>
 
+#include <algorithm>
+
 #include "collatz_cipher.h"
 #include "constants.h"
 #include "global_data.h"
@@ -73,6 +75,10 @@ inline void set_global_pin(const PinCode &pin)
 
     // rawPinBytes затирается своим деструктором; строку очищаем явно.
     utils::erase_string(encryptedB64);
+
+    // Новая сессия начинается с чистого счётчика неудачных проверок.
+    pin_failed_attempts = 0;
+    pin_locked_until = {};
 }
 
 inline security::SecureByteArray get_global_pin_decrypted()
@@ -130,13 +136,71 @@ inline void clear_pin_session()
     utils::erase_bytes(old_hashed_pin_verify);
     utils::erase_bytes(old_encrypted_raw_pin);
     utils::erase_bytes(global_session_salt);
+
+    pin_failed_attempts = 0;
+    pin_locked_until = {};
 }
 
-// Безопасная проверка введенного ПИН-кода на соответствие хэшу сессии
+// Безопасная проверка введенного ПИН-кода на соответствие хэшу сессии.
+
+/// Сколько секунд осталось до конца паузы после серии неверных PIN.
+inline int pin_lockout_remaining_sec()
+{
+    using namespace password;
+    const auto now = std::chrono::steady_clock::now();
+    if (pin_locked_until <= now) {
+        return 0;
+    }
+    const auto left = std::chrono::duration_cast<std::chrono::seconds>(pin_locked_until - now).count();
+    return static_cast<int>(left) + 1;
+}
+
+/// Сколько попыток осталось до блокировки (0 — следующая ошибка заблокирует).
+inline int pin_attempts_left()
+{
+    using namespace password;
+    return std::max(0, constants::pin_max_attempts - pin_failed_attempts);
+}
+
+/// Сброс счётчиков: успешная проверка или новая сессия.
+inline void reset_pin_failures()
+{
+    using namespace password;
+    pin_failed_attempts = 0;
+    pin_locked_until = {};
+}
+
+/// Учесть неудачную проверку: после порога включается растущая пауза.
+inline void register_pin_failure()
+{
+    using namespace password;
+    ++pin_failed_attempts;
+    if (pin_failed_attempts < constants::pin_max_attempts) {
+        return;
+    }
+
+    // 30 с, 60 с, 120 с ... до предела. Счётчик после паузы не сбрасывается,
+    // поэтому каждая следующая ошибка снова удлиняет блокировку, пока не
+    // прозвучит успешная проверка.
+    int delay_sec = constants::pin_lockout_base_sec;
+    for (int i = constants::pin_max_attempts; i < pin_failed_attempts; ++i) {
+        delay_sec *= 2;
+        if (delay_sec >= constants::pin_lockout_max_sec) {
+            delay_sec = constants::pin_lockout_max_sec;
+            break;
+        }
+    }
+    pin_locked_until = std::chrono::steady_clock::now() + std::chrono::seconds(delay_sec);
+}
+
 inline bool check_pin(const PinCode &pin)
 {
     using namespace password;
     if (hashed_pin_verify.isEmpty() || global_session_salt.isEmpty())
+        return false;
+
+    // Пока действует пауза после серии ошибок, проверку не выполняем вовсе.
+    if (pin_lockout_remaining_sec() > 0)
         return false;
 
     // 1. Заполняем защищённый буфер символами
@@ -151,16 +215,22 @@ inline bool check_pin(const PinCode &pin)
     // 3. Открытые символы ПИНа затираются деструктором rawPinBytes.
 
     // 4. Побайтовое constant-time сравнение хэшей...
-    if (calculated_hash.size() != hashed_pin_verify.size()) {
-        utils::erase_bytes(calculated_hash);
-        return false;
-    }
-    int diff = 0;
-    for (int i = 0; i < calculated_hash.size(); ++i) {
-        diff |= (static_cast<uint8_t>(calculated_hash.at(i)) ^ static_cast<uint8_t>(hashed_pin_verify.at(i)));
+    int diff = 1;
+    if (calculated_hash.size() == hashed_pin_verify.size()) {
+        diff = 0;
+        for (int i = 0; i < calculated_hash.size(); ++i) {
+            diff |= (static_cast<uint8_t>(calculated_hash.at(i)) ^ static_cast<uint8_t>(hashed_pin_verify.at(i)));
+        }
     }
     utils::erase_bytes(calculated_hash);
-    return diff == 0;
+
+    const bool ok = (diff == 0);
+    if (ok) {
+        reset_pin_failures();
+    } else {
+        register_pin_failure();
+    }
+    return ok;
 }
 
 // Инициализация ключей

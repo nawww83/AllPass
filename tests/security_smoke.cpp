@@ -213,6 +213,40 @@ void test_pin_session_and_phrase_hashes()
     utils_global::clear_pin_session();
 }
 
+void test_pin_lockout()
+{
+    PinCode pin;
+    pin.mPinCode = {1, 2, 3, 4, 5};
+    utils_global::set_global_pin(pin);
+    assert(utils_global::pin_attempts_left() == constants::pin_max_attempts);
+    assert(utils_global::pin_lockout_remaining_sec() == 0);
+
+    PinCode wrong;
+    wrong.mPinCode = {9, 9, 9, 9, 9};
+    for (int i = 0; i < constants::pin_max_attempts; ++i) {
+        assert(!utils_global::check_pin(wrong));
+    }
+
+    // Порог достигнут: включается пауза, и верный PIN её не обходит.
+    assert(utils_global::pin_lockout_remaining_sec() > 0);
+    assert(utils_global::pin_attempts_left() == 0);
+    assert(!utils_global::check_pin(pin));
+
+    // Новая сессия сбрасывает блокировку.
+    utils_global::set_global_pin(pin);
+    assert(utils_global::pin_lockout_remaining_sec() == 0);
+    assert(utils_global::pin_attempts_left() == constants::pin_max_attempts);
+
+    // Успешная проверка тоже сбрасывает счётчик.
+    assert(!utils_global::check_pin(wrong));
+    assert(utils_global::pin_attempts_left() == constants::pin_max_attempts - 1);
+    assert(utils_global::check_pin(pin));
+    assert(utils_global::pin_attempts_left() == constants::pin_max_attempts);
+
+    utils_global::clear_pin_session();
+    assert(utils_global::pin_lockout_remaining_sec() == 0);
+}
+
 void test_version_rules()
 {
     // Текущая версия берётся из constants.h.
@@ -349,6 +383,7 @@ int main(int argc, char *argv[])
     test_password_buffer_lifetime();
     test_version_rules();
     test_pin_session_and_phrase_hashes();
+    test_pin_lockout();
     test_generators_lifetime();
     test_collatz_pin_roundtrip();
     test_crypto_table_item_roles();
