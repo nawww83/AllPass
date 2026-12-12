@@ -22,6 +22,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QSaveFile>
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     #include <QStringEncoder>
@@ -702,18 +703,23 @@ bool StorageManager::SaveToStorage(const QTableWidget *const ro_table, bool save
         encoded_data_bytes.append(version_to_write.toUtf8());
     }
 
-    // Запись одного файла с проверкой результата: QFile::write() может записать
-    // меньше байт (нет места, обрыв, read-only том) — раньше это игнорировалось.
+    // Запись одного файла с проверкой результата. QSaveFile пишет во временный
+    // файл рядом и подменяет им целевой только после успешной записи: обрыв
+    // питания или ошибка не оставят усечённое хранилище.
     const auto write_file = [&encoded_data_bytes](const QString &path) -> bool {
-        QFile f(path);
+        QSaveFile f(path);
         if (!f.open(QFile::WriteOnly)) {
-            qWarning() << "Cannot open file for writing:" << path;
+            qWarning() << "Cannot open file for writing:" << path << f.errorString();
             return false;
         }
         const qint64 written = f.write(encoded_data_bytes);
-        f.close();
         if (written != encoded_data_bytes.size()) {
             qWarning() << "Short write:" << path << written << "of" << encoded_data_bytes.size();
+            f.cancelWriting();
+            return false;
+        }
+        if (!f.commit()) {
+            qWarning() << "Cannot commit file:" << path << f.errorString();
             return false;
         }
         return true;
