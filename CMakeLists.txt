@@ -237,3 +237,12 @@ endif()
 if(QT_VERSION_MAJOR EQUAL 6)
     qt_finalize_executable(AllPass)
 endif()
+
+# --- Тесты ------------------------------------------------------------------
+# Собираются вместе с приложением по умолчанию; в релиз можно отключить
+# через -DALLPASS_BUILD_TESTS=OFF. Запуск: ctest --test-dir <build> --output-on-failure
+option(ALLPASS_BUILD_TESTS "Собирать smoke-тесты AllPass" ON)
+if(ALLPASS_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
