@@ -107,7 +107,22 @@ jobs:
           }
 
       - name: Build
-        run: cmake --build build --config Debug
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          try {
+            $log = & cmake --build build --config Debug 2>&1 | Out-String
+            Write-Host $log
+            if ($LASTEXITCODE -ne 0) {
+              $tail = ($log -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 10) -join " // "
+              throw "build exit $LASTEXITCODE :: $tail"
+            }
+          }
+          catch {
+            $msg = $_.Exception.Message -replace "`r?`n", " // "
+            Write-Host "::error::$msg"
+            exit 1
+          }
 
       - name: Test
         run: ctest --test-dir build -C Debug --output-on-failure
