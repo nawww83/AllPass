@@ -89,12 +89,12 @@ jobs:
       - name: Configure
         shell: pwsh
         run: |
+          Write-Host "::notice::QT_ROOT_DIR=$env:QT_ROOT_DIR"
           $log = & cmake -S . -B build -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" 2>&1 | Out-String
           $log
           if ($LASTEXITCODE -ne 0) {
-            $tail = ($log -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 8) -join " | "
-            $tail = $tail -replace '%', '%25' -replace "`r", '' -replace "`n", ' '
-            Write-Host "::error title=configure-failed (QT_ROOT_DIR=$env:QT_ROOT_DIR)::$tail"
+            $tail = ($log -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 6) -join " // "
+            Write-Host "::error::$tail"
             exit 1
           }
 
