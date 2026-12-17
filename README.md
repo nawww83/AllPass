@@ -1,7 +1,7 @@
 # AllPass — Менеджер паролей
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-4.03-blue" alt="Version 4.03" />
+  <img src="https://img.shields.io/badge/Version-5.00-blue" alt="Version 5.00" />
   <img src="https://img.shields.io/badge/Platform-Windows%2011-0078D4" alt="Platform Windows 11" />
   <img src="https://img.shields.io/badge/Build-Linux%20%28CMake%29-FCC624" alt="Linux build from source" />
   <img src="https://img.shields.io/badge/Storage-Encrypted-green" alt="Encrypted storage" />
@@ -51,8 +51,9 @@ AllPass — локальный менеджер паролей: шифрован
 Запускайте `AllPass.exe` из папки, где лежит база. Из другого каталога приложение
 предложит создать новое хранилище.
 
-Старые базы (v3.x) открываются по мастер-фразе и автоматически переводятся в
-текущий формат. Все метки `v4.*` — один формат: читаются любые минорные версии.
+Старые базы (v4.x, последний выпуск 4.03) открываются по мастер-фразе и
+автоматически переводятся в текущий формат. Все метки `v5.*` — один формат:
+читаются любые минорные версии. Легаси v3.x больше не поддерживается.
 
 ## Генерация паролей
 
@@ -119,10 +120,11 @@ Smoke-тест `allpass_security_smoke` проверяет `SecureByteArray` и 
 
 ## Версии
 
-Текущая версия — 4.03 (12.12.2026): защита секретов в памяти, блокировка
-после серии неверных PIN и атомарная запись хранилища.
+Текущая версия — 5.00 (17.12.2026): формат v5 с полным 128-битным выходом
+нелинейного фолда; читаются и конвертируются базы v4.x (последний выпуск 4.03),
+легаси v3.x удалено.
 Номер версии задаётся только в `utils/constants.h` (`G_VERSION_LABEL`): CMake
-читает его оттуда, а все метки `v4.*` считаются одним форматом (`utils/version.h`).
+читает его оттуда, а все метки `v5.*` считаются одним форматом (`utils/version.h`).
 История изменений — в git.
 
 ### Выпуск версии
@@ -137,7 +139,7 @@ Smoke-тест `allpass_security_smoke` проверяет `SecureByteArray` и 
 ## Скачать
 
 [Сборки для Windows 11](https://disk.yandex.ru/d/EKgK7yTbehzksA) — архив
-`AllPass_v4.03_bin.zip` вместе с контрольной суммой `.sha256`; запускать `AllPass.exe`
+`AllPass_v5.00_bin.zip` вместе с контрольной суммой `.sha256`; запускать `AllPass.exe`
 из распакованной папки.
 
 Архив защищён паролем (AES-256); пароль лежит рядом в `password.txt`. Для

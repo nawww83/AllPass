@@ -90,7 +90,7 @@ struct PinCode
 namespace password {
 inline std::shared_ptr<lfsr_rng::Generators> pass_gen;
 inline lfsr_hash::gens hash_gen;
-inline lfsr_hash_v3::gens hash_gen_v3;
+inline lfsr_hash_v4::gens hash_gen_v4;
 Q_GLOBAL_STATIC(Worker, worker);
 Q_GLOBAL_STATIC(key::Key, key);
 Q_GLOBAL_STATIC(PasswordBuffer, pswd_buff);

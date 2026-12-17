@@ -1147,7 +1147,7 @@ void Widget::finish_master_key()
         if (!storage_name.isEmpty()) {
             QString status = QString::fromUtf8(" Активное хранилище: %1").arg(storage_name);
             // Версия в хвосте файла: видна всегда (у старой базы до конвертации
-            // будет v3.00/v3.01/v3.02, после — текущая).
+            // будет v4.*, после — текущая).
             const QString version = storage_manager->VersionLabel();
             if (!version.isEmpty()) {
                 status += QString::fromUtf8(" · %1").arg(version);
@@ -1199,7 +1199,7 @@ void Widget::update_master_phrase()
     security::SecureByteArray textBytes; // Сырые UTF-8 байты мастер-фразы
     QString storage_name; // Имя хранилища, выведенное из фразы (без USB-ключа)
     // Режим хэширования, с которым будет открыто (или создано) хранилище.
-    HashMode hash_mode = HashMode::V4;
+    HashMode hash_mode = HashMode::V5;
 
     // Каждое открытие начинается с чистого состояния конвертации: хэши от
     // прошлой (возможно, неудачной) попытки не должны переиспользоваться.
@@ -1227,8 +1227,8 @@ void Widget::update_master_phrase()
         }
 
         // Имя хранилища — детерминированная функция мастер-фразы и режима
-        // хэширования. Проверяем три варианта: актуальный v4 (любая минорная
-        // версия), исправленный v3.02 и старый v3.00/v3.01. Первым ищем текущий формат.
+        // хэширования. Проверяем варианты: актуальный v5 и прежний v4.
+        // Первым ищем текущий формат.
         const auto make_name = [&textBytes](HashMode mode) {
             auto hash = utils_global::gen_hash_for_storage(textBytes.view(), mode);
             QString name = utils_global::generate_storage_name(hash, mode);
@@ -1236,27 +1236,22 @@ void Widget::update_master_phrase()
             return name;
         };
 
-        const QString v4_name = make_name(HashMode::V4);
+        const QString v5_name = make_name(HashMode::V5);
         // Имя, под которым база должна храниться в текущем формате.
         // Используется для автоматического переименования уже
         // сконвертированной базы.
-        mFixedStorageName = v4_name;
+        mFixedStorageName = v5_name;
 
         QString found_name;
-        HashMode found_mode = HashMode::V4;
-        if (storage_exists(v4_name)) {
-            found_name = v4_name;
-            found_mode = HashMode::V4;
+        HashMode found_mode = HashMode::V5;
+        if (storage_exists(v5_name)) {
+            found_name = v5_name;
+            found_mode = HashMode::V5;
         } else {
-            const QString fixed_name = make_name(HashMode::V3Fixed);
-            const QString legacy_name = make_name(HashMode::V3Legacy);
-
-            if (storage_exists(fixed_name)) {
-                found_name = fixed_name;
-                found_mode = HashMode::V3Fixed;
-            } else if (storage_exists(legacy_name)) {
-                found_name = legacy_name;
-                found_mode = HashMode::V3Legacy;
+            const QString v4_name = make_name(HashMode::V4);
+            if (storage_exists(v4_name)) {
+                found_name = v4_name;
+                found_mode = HashMode::V4;
             }
         }
 
@@ -1271,17 +1266,17 @@ void Widget::update_master_phrase()
             hash_mode =
                 utils_global::is_known_version_label(label) ? utils_global::hash_mode_from_label(label) : found_mode;
 
-            if (hash_mode != HashMode::V4) {
-                // Пока байты фразы ещё в памяти, готовим ключи v4 для
+            if (hash_mode != HashMode::V5) {
+                // Пока байты фразы ещё в памяти, готовим ключи v5 для
                 // автоконвертации при загрузке.
-                mConversionEnc = utils_global::gen_hash_for_encryption(textBytes.view(), HashMode::V4);
-                mConversionInner = utils_global::gen_hash_for_inner_encryption(textBytes.view(), HashMode::V4);
+                mConversionEnc = utils_global::gen_hash_for_encryption(textBytes.view(), HashMode::V5);
+                mConversionInner = utils_global::gen_hash_for_inner_encryption(textBytes.view(), HashMode::V5);
                 mConversionPending = true;
             }
         } else {
             // Файла нет — значит создаётся новое хранилище в актуальном
-            // формате. Имя уже вычислено выше (v4_name).
-            storage_name = v4_name;
+            // формате. Имя уже вычислено выше (v5_name).
+            storage_name = v5_name;
 
             // Просим повторить фразу, чтобы исключить опечатку
             // (иначе опечатка молча создаёт новую пустую базу).
@@ -1330,7 +1325,7 @@ void Widget::update_master_phrase()
 
         // Свежие ключи удобнее видеть сверху. Имена обычно содержат версию,
         // поэтому сортируем по убыванию; числовой режим QCollator не путает
-        // v4.10 с v4.9 (иначе «10» оказалось бы раньше «9»).
+        // v5.10 с v5.9 (иначе «10» оказалось бы раньше «9»).
         {
             QCollator collator;
             collator.setCaseSensitivity(Qt::CaseInsensitive);
@@ -1417,8 +1412,8 @@ void Widget::update_master_phrase()
         // Для USB-ключа имя хранилища берётся из хэшей токена, для фразы —
         // уже вычислено выше (и по нему проверялось существование файла).
         if (g_use_usb_token) {
-            // Сообщение о непригодном ключе: токен помнит v3-хэши, а база уже
-            // переведена в v4, поэтому расшифровать её этим ключом нельзя.
+            // Сообщение о непригодном ключе: токен помнит старые хэши, а база
+            // уже переведена в v5, поэтому расшифровать её этим ключом нельзя.
             const auto report_stale_key = [this]() {
                 g_use_usb_token = false;
                 for (QByteArray &h : *g_usb_hashes) {
@@ -1434,21 +1429,17 @@ void Widget::update_master_phrase()
 
             // Токен хранит хэши, вычисленные в том режиме, в котором создавался
             // ключ, поэтому имя проверяем во всех поддерживаемых режимах.
+            const QString v5_name = utils_global::generate_storage_name(result.storage, HashMode::V5);
             const QString v4_name = utils_global::generate_storage_name(result.storage, HashMode::V4);
-            const QString fixed_name = utils_global::generate_storage_name(result.storage, HashMode::V3Fixed);
-            const QString legacy_name = utils_global::generate_storage_name(result.storage, HashMode::V3Legacy);
 
             QString found_name;
-            HashMode found_mode = HashMode::V4;
-            if (storage_exists(v4_name)) {
+            HashMode found_mode = HashMode::V5;
+            if (storage_exists(v5_name)) {
+                found_name = v5_name;
+                found_mode = HashMode::V5;
+            } else if (storage_exists(v4_name)) {
                 found_name = v4_name;
                 found_mode = HashMode::V4;
-            } else if (storage_exists(fixed_name)) {
-                found_name = fixed_name;
-                found_mode = HashMode::V3Fixed;
-            } else if (storage_exists(legacy_name)) {
-                found_name = legacy_name;
-                found_mode = HashMode::V3Legacy;
             }
 
             if (!found_name.isEmpty()) {
@@ -1458,25 +1449,24 @@ void Widget::update_master_phrase()
                 const QString label = storage_manager->ReadVersionLabel(found_name);
                 hash_mode = utils_global::is_known_version_label(label) ? utils_global::hash_mode_from_label(label)
                                                                         : found_mode;
-            } else if (storage_manager->ConvertedBackupExists(v4_name)
-                       || storage_manager->ConvertedBackupExists(fixed_name)
-                       || storage_manager->ConvertedBackupExists(legacy_name) || storage_manager->AnyStorageExists()) {
+            } else if (storage_manager->ConvertedBackupExists(v5_name)
+                       || storage_manager->ConvertedBackupExists(v4_name) || storage_manager->AnyStorageExists()) {
                 // Токен не нашёл ни старое имя, ни новое, но в каталоге есть
-                // хранилище (например, база уже переведена в v4, а ключ
-                // помнит хэши v3). Не создаём пустую базу — предлагаем
+                // хранилище (например, база уже переведена в v5, а ключ
+                // помнит старые хэши). Не создаём пустую базу — предлагаем
                 // ввести мастер-фразу.
                 report_stale_key();
                 return;
             } else {
                 // Хранилища на этом компьютере ещё нет — создадим новое
                 // в актуальном формате.
-                hash_mode = HashMode::V4;
-                storage_name = v4_name;
+                hash_mode = HashMode::V5;
+                storage_name = v5_name;
             }
         }
 
         storage_manager->SetHashMode(hash_mode);
-        // Точная версия (v3.00/v3.01) уточнится при чтении файла; здесь нужен
+        // Точная версия v4.* уточнится при чтении файла; здесь нужен
         // корректный режим на случай сохранения до загрузки.
         storage_manager->SetVersionLabel(utils_global::version_label_for_mode(hash_mode));
         storage_manager->SetName(storage_name);
@@ -2003,12 +1993,12 @@ void Widget::convert_legacy_storage()
     mConversionPending = false;
 
     // Конвертация возможна только для базы, открытой по мастер-фразе:
-    // v4-ключи выводятся из неё, а у USB-токена есть лишь сохранённые
-    // v3-хэши. Проверка IsV3Hash отсекает уже сконвертированную базу.
-    if (!storage_manager->IsV3Hash())
+    // v5-ключи выводятся из неё, а у USB-токена есть лишь сохранённые
+    // хэши. Проверка IsV5Hash отсекает уже сконвертированную базу.
+    if (storage_manager->IsV5Hash())
         return;
 
-    // Готовим генераторы так же, как при обычном открытии базы v4.
+    // Готовим генераторы так же, как при обычном открытии базы v5.
     const auto make_gen = [](const lfsr_hash::u128 &hash) {
         lfsr_rng::STATE state = utils::fill_state_by_hash(hash);
         auto future = password::worker->seed(state);
@@ -2044,9 +2034,9 @@ void Widget::migrate_storage_name()
         return;
 
     // Переименовываем только базу, содержимое которой уже в актуальном
-    // формате v4 (любая минорная версия — один формат).
+    // формате v5 (любая минорная версия — один формат).
     const QString version = storage_manager->VersionLabel();
-    if (!version::is_v4_label(version))
+    if (!version::is_v5_label(version))
         return;
 
     if (storage_manager->Name() == mFixedStorageName)
@@ -2219,32 +2209,27 @@ void Widget::btn_create_usb_key_clicked()
     }
 
     // Режим содержимого: после автоконвертации база зашифрована уже
-    // v4-ключами, даже если имя файла осталось старым.
+    // v5-ключами, даже если имя файла осталось старым.
     const HashMode content_mode = storage_manager->GetHashMode();
 
     // Storage-хэш должен давать имя активного файла. Имя зависит от режима,
-    // в котором создавалась база, поэтому проверяем все три варианта.
+    // в котором создавалась база, поэтому проверяем оба поддерживаемых режима.
+    auto hash_storage_v5 = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V5);
     auto hash_storage_v4 = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V4);
-    auto hash_storage_fixed = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V3Fixed);
-    auto hash_storage_legacy = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V3Legacy);
     const QString active_name = storage_manager->Name();
 
     lfsr_hash::u128 hash_storage{0, 0};
     bool name_found = false;
-    if (utils_global::generate_storage_name(hash_storage_v4, HashMode::V4) == active_name) {
+    if (utils_global::generate_storage_name(hash_storage_v5, HashMode::V5) == active_name) {
+        hash_storage = hash_storage_v5;
+        name_found = true;
+    } else if (utils_global::generate_storage_name(hash_storage_v4, HashMode::V4) == active_name) {
         hash_storage = hash_storage_v4;
-        name_found = true;
-    } else if (utils_global::generate_storage_name(hash_storage_fixed, HashMode::V3Fixed) == active_name) {
-        hash_storage = hash_storage_fixed;
-        name_found = true;
-    } else if (utils_global::generate_storage_name(hash_storage_legacy, HashMode::V3Legacy) == active_name) {
-        hash_storage = hash_storage_legacy;
         name_found = true;
     }
 
+    utils::clear_lfsr_hash(hash_storage_v5);
     utils::clear_lfsr_hash(hash_storage_v4);
-    utils::clear_lfsr_hash(hash_storage_fixed);
-    utils::clear_lfsr_hash(hash_storage_legacy);
 
     if (!name_found) {
         // Ключ создаётся только для активного хранилища: иначе на носитель

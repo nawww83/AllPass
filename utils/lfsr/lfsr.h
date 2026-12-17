@@ -53,7 +53,6 @@ public:
 
 template <int p, int m> inline void modulo_p(typename lfsr8::MType<m>::STATE &state)
 {
-    using SAMPLE = typename lfsr8::MType<m>::SAMPLE;
     for (int i = 0; i < m; i++) {
         state[i] %= (u32)p;
     }
@@ -109,6 +108,43 @@ template <std::unsigned_integral T> constexpr T safe_ipow(int base, int exp)
     return result;
 }
 
+constexpr u32 gcd_u32(u32 a, u32 b)
+{
+    while (b != 0) {
+        const u32 r = a % b;
+        a = b;
+        b = r;
+    }
+    return a;
+}
+
+/**
+     * @brief Обратный элемент a^{-1} mod p по расширенному алгоритму Евклида.
+     * @throws std::invalid_argument если gcd(a, p) != 1.
+     */
+inline u32 modular_inverse(u32 a, u32 p)
+{
+    int64_t t = 0;
+    int64_t new_t = 1;
+    u32 r = p;
+    u32 new_r = a;
+    while (new_r != 0) {
+        const u32 q = r / new_r;
+        const int64_t next_t = t - static_cast<int64_t>(q) * new_t;
+        t = new_t;
+        new_t = next_t;
+        const u32 next_r = r - q * new_r;
+        r = new_r;
+        new_r = next_r;
+    }
+    if (r != 1)
+        throw std::invalid_argument("lfsr8: коэффициент не обратим по модулю p");
+    t %= static_cast<int64_t>(p);
+    if (t < 0)
+        t += static_cast<int64_t>(p);
+    return static_cast<u32>(t);
+}
+
 /**
      * @brief Генератор LFSR общего назначения в поле GF(p^m).
      * @details
@@ -145,16 +181,26 @@ public:
     /**
          * @brief Максимальный период генератора.
          */
-    static constexpr auto T_MAX = safe_ipow<u64>(p, m) - 1;
+    static constexpr u64 P_POW_M = safe_ipow<u64>(p, m);
 
-    // Проверяем, что переполнения не случилось (P_POW_M не стал 0)
-    static_assert(T_MAX != 0, "Ошибка: Период превышает возможности 64-битного целого числа!");
+    // Проверяем, что переполнения не случилось (safe_ipow вернул не 0),
+    // до вычитания единицы: иначе 0 - 1 превратилось бы в UINT64_MAX.
+    static_assert(P_POW_M != 0, "Ошибка: Период превышает возможности 64-битного целого числа!");
+    static constexpr u64 T_MAX = P_POW_M - 1;
 
     /**
          * @brief Установить состояние.
          * @param state Состояние.
          */
-    void set_state(STATE state) { m_state = std::move(state); }
+    void set_state(STATE state)
+    {
+        // Состояние — элементы GF(p), поэтому нормализуем его так же,
+        // как вход next(): иначе SIMD-путь (m > 4) переполнит 16-битные
+        // произведения и разойдётся со скалярным эталоном/back().
+        for (int i = 0; i < m; ++i)
+            state[i] = static_cast<SAMPLE>(static_cast<u32>(state[i]) % static_cast<u32>(p));
+        m_state = std::move(state);
+    }
 
     /**
          * @brief Установить единичное состояние.
@@ -305,15 +351,11 @@ public:
          */
     bool is_state(const STATE &state) const
     {
-#ifdef USE_SSE
         bool result = true;
         for (int i = 0; i < m; ++i) {
             result &= (m_state[i] == state[i]);
         }
         return result;
-#else
-        return (state == m_state);
-#endif
     }
 
     STATE get_generator_coeffs() const { return m_K; }
@@ -341,13 +383,22 @@ private:
     alignas(16) STATE m_inv_K{};
 
     /**
-         * @brief Проверить, что коэффициент при x^0 обратим.
-         * @throws std::invalid_argument если K[0] == 0.
+         * @brief Проверить корректность коэффициентов порождающего полинома.
+         * @details Все коэффициенты должны быть элементами GF(p): 0 <= K[i] < p,
+         * а K[0] обязан быть обратим по модулю p (gcd(K[0], p) == 1).
+         * Иначе SIMD-путь (m > 4) умножает 16-битные ячейки с переполнением,
+         * а поиск обратного K[0] зацикливается (в том числе при составном p).
+         * @throws std::invalid_argument если K[0] не обратим или какой-то K[i] >= p.
          */
     static constexpr void validate_coeffs(const STATE &K)
     {
-        if (K[0] == 0)
-            throw std::invalid_argument("lfsr8: K[0] должен быть обратим по модулю p (не 0)");
+        for (int i = 0; i < m; ++i) {
+            if (static_cast<u32>(K[i]) >= static_cast<u32>(p))
+                throw std::invalid_argument(
+                    "lfsr8: все коэффициенты K[i] должны быть приведены по модулю p (K[i] < p)");
+        }
+        if (gcd_u32(static_cast<u32>(K[0]), static_cast<u32>(p)) != 1)
+            throw std::invalid_argument("lfsr8: K[0] должен быть обратим по модулю p (gcd(K[0], p) == 1)");
     }
 
     /**
@@ -355,16 +406,9 @@ private:
          */
     void m_calculate_inverse_of_K()
     {
-        const auto g0 = m_K[0];
-        assert(g0 != 0);
-        SAMPLE inverse = 1;
-        const SAMPLE modulo = p;
-        for (;; inverse++) {
-            const auto product = (g0 * inverse) % modulo;
-            if (product == 1)
-                break;
-        }
-        m_inv_K[0] = inverse;
+        const u32 g0 = static_cast<u32>(m_K[0]);
+        assert(gcd_u32(g0, static_cast<u32>(p)) == 1); // гарантировано validate_coeffs()
+        m_inv_K[0] = static_cast<SAMPLE>(modular_inverse(g0, static_cast<u32>(p)));
     }
 };
 
@@ -395,7 +439,14 @@ public:
         precompute_matrices();
     };
 
-    void set_state(const u16x8 &state) { m_state = state; }
+    void set_state(const u16x8 &state)
+    {
+        // Ячейки — элементы GF(p); приводим их по модулю p, чтобы
+        // next()/next_simd() и обратные шаги оставались эквивалентны
+        // даже после установки ненормализованного состояния.
+        for (int i = 0; i < 8; ++i)
+            m_state[i] = static_cast<u16>(static_cast<u32>(state[i]) % static_cast<u32>(p));
+    }
 
     void set_unit_state() { m_state = {1, 0, 0, 0, 1, 0, 0, 0}; }
 
@@ -609,8 +660,8 @@ public:
         const __m128i p_vec = _mm_set1_epi16(static_cast<short>(p));
         const __m128i K_shifted = _mm_srli_si128(K_vec, 2);
 
-        // Используем макрос или лямбду с шаблонным параметром для индекса
-        auto perform_back_step = [&](__m128i cur_s, const int t_idx, const int t_idx_p4) -> __m128i {
+        // Используем лямбду с шаблонным параметром для индекса
+        auto perform_back_step = [&](__m128i cur_s, const int t_idx) -> __m128i {
             // Чтобы обойти ограничение C2057, используем switch или ручной выбор
             // Но в развернутом коде проще всего вытащить значения заранее или через if constexpr
             u16 inp1, inp2;
@@ -655,10 +706,10 @@ public:
         };
 
         // Разворачиваем шаги вручную, передавая константы
-        state = perform_back_step(state, 3, 7);
-        state = perform_back_step(state, 2, 6);
-        state = perform_back_step(state, 1, 5);
-        state = perform_back_step(state, 0, 4);
+        state = perform_back_step(state, 3);
+        state = perform_back_step(state, 2);
+        state = perform_back_step(state, 1);
+        state = perform_back_step(state, 0);
 
         _mm_store_si128((__m128i *)m_state.data(), state);
     }
@@ -784,13 +835,23 @@ private:
     alignas(16) __m128i m_matG[4]; // Для входов inp_t0..t3
 
     /**
-         * @brief Проверить, что оба коэффициента при x^0 обратимы.
-         * @throws std::invalid_argument если K[0] == 0 или K[4] == 0.
+         * @brief Проверить корректность коэффициентов обоих полиномов.
+         * @details K[0] и K[4] должны быть обратимы по модулю p
+         * (gcd(K[i], p) == 1), а все коэффициенты — лежать в GF(p): K[i] < p.
+         * Выход за диапазон искажает SIMD-арифметику, а необратимый коэффициент
+         * при составном p зацикливает поиск обратного.
+         * @throws std::invalid_argument если K[0]/K[4] не обратимы или K[i] >= p.
          */
     static constexpr void validate_coeffs(const u16x8 &K)
     {
-        if (K[0] == 0 || K[4] == 0)
-            throw std::invalid_argument("lfsr8: K[0] и K[4] должны быть обратимы по модулю p (не 0)");
+        for (const u16 k : K) {
+            if (k >= static_cast<u16>(p))
+                throw std::invalid_argument(
+                    "lfsr8: все коэффициенты K[i] должны быть приведены по модулю p (K[i] < p)");
+        }
+        if (gcd_u32(static_cast<u32>(K[0]), static_cast<u32>(p)) != 1
+            || gcd_u32(static_cast<u32>(K[4]), static_cast<u32>(p)) != 1)
+            throw std::invalid_argument("lfsr8: K[0] и K[4] должны быть обратимы по модулю p (gcd(K[i], p) == 1)");
     }
 
     /**
@@ -798,27 +859,12 @@ private:
          */
     void m_calculate_inverse_of_K()
     {
-        const u32 g0 = m_K[0]; // Берем u32 для защиты от переполнения при умножении.
+        const u32 g0 = m_K[0];
         const u32 g4 = m_K[4];
-        assert(g0 != 0);
-        assert(g4 != 0);
-        u32 inverse0 = 1;
-        u32 inverse4 = 1;
-        const u32 modulo = p;
-        bool achieved0 = false;
-        bool achieved4 = false;
-        for (;;) {
-            const auto product0 = (g0 * inverse0) % modulo;
-            const auto product4 = (g4 * inverse4) % modulo;
-            achieved0 = achieved0 ? achieved0 : product0 == 1;
-            achieved4 = achieved4 ? achieved4 : product4 == 1;
-            if (achieved0 && achieved4)
-                break;
-            inverse0 += !achieved0;
-            inverse4 += !achieved4;
-        }
-        m_inv_K[0] = static_cast<u16>(inverse0);
-        m_inv_K[4] = static_cast<u16>(inverse4);
+        assert(gcd_u32(g0, static_cast<u32>(p)) == 1); // гарантировано validate_coeffs()
+        assert(gcd_u32(g4, static_cast<u32>(p)) == 1);
+        m_inv_K[0] = static_cast<u16>(modular_inverse(g0, static_cast<u32>(p)));
+        m_inv_K[4] = static_cast<u16>(modular_inverse(g4, static_cast<u32>(p)));
     }
 
     void precompute_matrices()
@@ -859,9 +905,6 @@ private:
     // Работает сразу с 8 значениями u16
     inline __m128i simd_mod_p(__m128i x)
     {
-        if constexpr (p == 256)
-            return x; // Если p=256, ничего делать не надо
-
         // Константа Барретта: m = floor(2^16 / p)
         const __m128i m = _mm_set1_epi16(static_cast<short>((1u << 16) / p));
         const __m128i p_vec = _mm_set1_epi16(static_cast<short>(p));

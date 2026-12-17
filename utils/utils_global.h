@@ -24,26 +24,22 @@ inline bool is_known_version_label(const QString &label)
 }
 
 /// Режим хэширования по метке версии в хвосте файла.
-/// v4.* — один и тот же формат (разные версии ПО).
+/// v4.* — прежний формат, v5.* — актуальный (разные минорные версии одного формата).
 /// Неизвестная/пустая метка трактуется как актуальный формат.
 inline HashMode hash_mode_from_label(const QString &label)
 {
-    if (label == QStringLiteral("v3.00") || label == QStringLiteral("v3.01"))
-        return HashMode::V3Legacy;
-    if (label == QStringLiteral("v3.02"))
-        return HashMode::V3Fixed;
-    return HashMode::V4;
+    if (version::is_v4_label(label))
+        return HashMode::V4;
+    return HashMode::V5;
 }
 
 /// Метка версии, соответствующая режиму хэширования.
 inline QString version_label_for_mode(HashMode mode)
 {
     switch (mode) {
-    case HashMode::V3Legacy:
-        return QStringLiteral("v3.01");
-    case HashMode::V3Fixed:
-        return QStringLiteral("v3.02");
     case HashMode::V4:
+        return QStringLiteral("v4.03");
+    case HashMode::V5:
     default:
         return version::current_label();
     }
@@ -278,38 +274,35 @@ inline void fill_buffer_from_pin(uint8_t (&buffer)[64])
     // 4. Временная сырая копия ПИН-кода затирается деструктором.
 }
 
-inline lfsr_hash_v3::salt pin_to_salt_v3(QByteArrayView inputSalt)
+inline lfsr_hash_v4::salt pin_to_salt_v4(QByteArrayView inputSalt)
 {
-    // 1. Инициализируем пустую структуру соли по умолчанию
-    lfsr_hash_v3::salt result;
+    // Производная соли v4: показатель степени приводится к инъективному
+    // виду, потому что в v4 add_salt не нормализует q.
+    lfsr_hash_v4::salt result;
     std::memset(&result, 0, sizeof(result));
 
-    // 2. Безопасно расшифровываем оригинальный ПИН-код из сеансового хранилища
     security::SecureByteArray decryptedPinBytes = get_global_pin_decrypted();
     if (decryptedPinBytes.isEmpty()) {
-        return result;
+        return lfsr_hash_v4::normalize_salt(result);
     }
 
-    // 3. Вычисляем хэш от ПИН-кода и переданной входной соли
     QCryptographicHash hasher(QCryptographicHash::Sha256);
     hasher.addData(decryptedPinBytes.view());
     hasher.addData(inputSalt);
     QByteArray hashRes = hasher.result();
 
-    // 4. Копируем результат хэширования в целевую структуру salt
     std::size_t bytesToCopy = std::min(static_cast<std::size_t>(hashRes.size()), sizeof(result));
     std::memcpy(&result, hashRes.constData(), bytesToCopy);
 
-    // 5. Временная копия ПИН-кода затирается деструктором; хэш — вручную.
     utils::erase_bytes(hashRes);
 
-    return result;
+    return lfsr_hash_v4::normalize_salt(result);
 }
 
-inline lfsr_hash::salt pin_to_salt_v4(QByteArrayView inputSalt)
+inline lfsr_hash::salt pin_to_salt_v5(QByteArrayView inputSalt)
 {
-    // Та же производная, что и в v3, но показатель степени приводится к
-    // инъективному виду: в v4 add_salt не нормализует q.
+    // В v5 add_salt, как и в v4, не нормализует q — приводим показатель
+    // степени к инъективному виду здесь.
     lfsr_hash::salt result;
     std::memset(&result, 0, sizeof(result));
 
@@ -338,30 +331,22 @@ template <> struct gen_traits<lfsr_hash::gens>
 {
     using salt = lfsr_hash::salt;
 
-    static salt pin_salt(QByteArrayView inputSalt) { return pin_to_salt_v4(inputSalt); }
+    static salt pin_salt(QByteArrayView inputSalt) { return pin_to_salt_v5(inputSalt); }
 
     static salt normalize(salt s) { return lfsr_hash::normalize_salt(s); }
 
     static void prepare(lfsr_hash::gens &g, HashMode) { g.reset(); }
 };
 
-template <> struct gen_traits<lfsr_hash_v3::gens>
+template <> struct gen_traits<lfsr_hash_v4::gens>
 {
-    using salt = lfsr_hash_v3::salt;
+    using salt = lfsr_hash_v4::salt;
 
-    static salt pin_salt(QByteArrayView inputSalt) { return pin_to_salt_v3(inputSalt); }
+    static salt pin_salt(QByteArrayView inputSalt) { return pin_to_salt_v4(inputSalt); }
 
-    static salt normalize(salt s)
-    {
-        // v3 сам поднимает q в fixed-режиме и сохраняет исходный в legacy.
-        return s;
-    }
+    static salt normalize(salt s) { return lfsr_hash_v4::normalize_salt(s); }
 
-    static void prepare(lfsr_hash_v3::gens &g, HashMode mode)
-    {
-        g.set_legacy(mode == HashMode::V3Legacy);
-        g.reset();
-    }
+    static void prepare(lfsr_hash_v4::gens &g, HashMode) { g.reset(); }
 };
 
 template <typename Gens> inline std::pair<uint64_t, uint64_t> pin_to_hash_impl(QByteArrayView inner_salt, Gens &gen)
@@ -376,11 +361,11 @@ template <typename Gens> inline std::pair<uint64_t, uint64_t> pin_to_hash_impl(Q
     return {hash.first, hash.second};
 }
 
-inline lfsr_hash::u128 pin_to_hash(QByteArrayView inner_salt, HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 pin_to_hash(QByteArrayView inner_salt, HashMode mode = HashMode::V5)
 {
-    if (mode == HashMode::V4)
+    if (mode == HashMode::V5)
         return pin_to_hash_impl(inner_salt, password::hash_gen);
-    return pin_to_hash_impl(inner_salt, password::hash_gen_v3);
+    return pin_to_hash_impl(inner_salt, password::hash_gen_v4);
 }
 
 /**
@@ -410,14 +395,14 @@ inline std::pair<uint64_t, uint64_t> hash_blocks_impl(QByteArray &bytes, Gens &g
     return hash;
 }
 
-inline lfsr_hash::u128 hash_blocks(QByteArray &bytes, size_t blockSize, HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 hash_blocks(QByteArray &bytes, size_t blockSize, HashMode mode = HashMode::V5)
 {
-    if (mode == HashMode::V4) {
+    if (mode == HashMode::V5) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
         return hash_blocks_impl(bytes, password::hash_gen, blockSize);
     }
-    gen_traits<lfsr_hash_v3::gens>::prepare(password::hash_gen_v3, mode);
-    return hash_blocks_impl(bytes, password::hash_gen_v3, blockSize);
+    gen_traits<lfsr_hash_v4::gens>::prepare(password::hash_gen_v4, mode);
+    return hash_blocks_impl(bytes, password::hash_gen_v4, blockSize);
 }
 
 template <typename Gens>
@@ -469,14 +454,14 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_pass_gen_impl(QByteArrayView t
     return hash;
 }
 
-inline lfsr_hash::u128 gen_hash_for_pass_gen(QByteArrayView textBytes, uint seed, HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 gen_hash_for_pass_gen(QByteArrayView textBytes, uint seed, HashMode mode = HashMode::V5)
 {
-    if (mode == HashMode::V4) {
+    if (mode == HashMode::V5) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
         return gen_hash_for_pass_gen_impl(textBytes, seed, password::hash_gen);
     }
-    gen_traits<lfsr_hash_v3::gens>::prepare(password::hash_gen_v3, mode);
-    return gen_hash_for_pass_gen_impl(textBytes, seed, password::hash_gen_v3);
+    gen_traits<lfsr_hash_v4::gens>::prepare(password::hash_gen_v4, mode);
+    return gen_hash_for_pass_gen_impl(textBytes, seed, password::hash_gen_v4);
 }
 
 template <typename Gens>
@@ -525,14 +510,14 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_storage_impl(QByteArrayView te
     return hash_fs;
 }
 
-inline lfsr_hash::u128 gen_hash_for_storage(QByteArrayView textBytes, HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 gen_hash_for_storage(QByteArrayView textBytes, HashMode mode = HashMode::V5)
 {
-    if (mode == HashMode::V4) {
+    if (mode == HashMode::V5) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
         return gen_hash_for_storage_impl(textBytes, password::hash_gen);
     }
-    gen_traits<lfsr_hash_v3::gens>::prepare(password::hash_gen_v3, mode);
-    return gen_hash_for_storage_impl(textBytes, password::hash_gen_v3);
+    gen_traits<lfsr_hash_v4::gens>::prepare(password::hash_gen_v4, mode);
+    return gen_hash_for_storage_impl(textBytes, password::hash_gen_v4);
 }
 
 template <typename Gens>
@@ -575,14 +560,14 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_encryption_impl(QByteArrayView
     return hash_enc;
 }
 
-inline lfsr_hash::u128 gen_hash_for_encryption(QByteArrayView textBytes, HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 gen_hash_for_encryption(QByteArrayView textBytes, HashMode mode = HashMode::V5)
 {
-    if (mode == HashMode::V4) {
+    if (mode == HashMode::V5) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
         return gen_hash_for_encryption_impl(textBytes, password::hash_gen);
     }
-    gen_traits<lfsr_hash_v3::gens>::prepare(password::hash_gen_v3, mode);
-    return gen_hash_for_encryption_impl(textBytes, password::hash_gen_v3);
+    gen_traits<lfsr_hash_v4::gens>::prepare(password::hash_gen_v4, mode);
+    return gen_hash_for_encryption_impl(textBytes, password::hash_gen_v4);
 }
 
 template <typename Gens>
@@ -624,14 +609,14 @@ inline std::pair<uint64_t, uint64_t> gen_hash_for_inner_encryption_impl(QByteArr
     return hash_enc;
 }
 
-inline lfsr_hash::u128 gen_hash_for_inner_encryption(QByteArrayView textBytes, HashMode mode = HashMode::V4)
+inline lfsr_hash::u128 gen_hash_for_inner_encryption(QByteArrayView textBytes, HashMode mode = HashMode::V5)
 {
-    if (mode == HashMode::V4) {
+    if (mode == HashMode::V5) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
         return gen_hash_for_inner_encryption_impl(textBytes, password::hash_gen);
     }
-    gen_traits<lfsr_hash_v3::gens>::prepare(password::hash_gen_v3, mode);
-    return gen_hash_for_inner_encryption_impl(textBytes, password::hash_gen_v3);
+    gen_traits<lfsr_hash_v4::gens>::prepare(password::hash_gen_v4, mode);
+    return gen_hash_for_inner_encryption_impl(textBytes, password::hash_gen_v4);
 }
 
 inline void request_passwords(QFutureWatcher<QVector<lfsr8::u64>> &watcher, int password_len)
@@ -768,14 +753,14 @@ template <typename Gens> inline QString generate_storage_name_impl(const lfsr_ha
     return name;
 }
 
-inline QString generate_storage_name(const lfsr_hash::u128 &hash, HashMode mode = HashMode::V4)
+inline QString generate_storage_name(const lfsr_hash::u128 &hash, HashMode mode = HashMode::V5)
 {
-    if (mode == HashMode::V4) {
+    if (mode == HashMode::V5) {
         gen_traits<lfsr_hash::gens>::prepare(password::hash_gen, mode);
         return generate_storage_name_impl(hash, password::hash_gen);
     }
-    gen_traits<lfsr_hash_v3::gens>::prepare(password::hash_gen_v3, mode);
-    return generate_storage_name_impl(hash, password::hash_gen_v3);
+    gen_traits<lfsr_hash_v4::gens>::prepare(password::hash_gen_v4, mode);
+    return generate_storage_name_impl(hash, password::hash_gen_v4);
 }
 
 } // namespace utils_global

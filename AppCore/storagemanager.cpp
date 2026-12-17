@@ -416,10 +416,10 @@ static bool decode_crc(const QByteArray &data, const QByteArray &received_crc)
 StorageManager::StorageManager()
 {
     // Совместимые версии определяются правилами в utils/version.h:
-    // v3.00/v3.01/v3.02 — старые форматы, любой v4.* — текущий.
+    // v4.* — прежний формат, любой v5.* — текущий.
     // Новые базы создаются в актуальном формате.
     mVersionLabel = version::current_label();
-    mHashMode = HashMode::V4;
+    mHashMode = HashMode::V5;
 }
 
 template <int version>
@@ -690,13 +690,13 @@ bool StorageManager::SaveToStorage(const QTableWidget *const ro_table, bool save
     }
 
     {
-        // Метка в хвосте — версия ПО, которая сохраняет базу. Для формата v4
+        // Метка в хвосте — версия ПО, которая сохраняет базу. Для формата v5
         // всегда пишем текущую версию: после сохранения в новой версии база
         // честно показывает, что последней её записала она. Старые форматы
-        // (v3.x), которые не удалось сконвертировать, сохраняют свою метку —
-        // иначе файл перестал бы читаться.
+        // (v4.x), которые не удалось сконвертировать, сохраняют свою
+        // метку — иначе файл перестал бы читаться.
         QString version_to_write = mVersionLabel;
-        if (mHashMode == HashMode::V4 || version_to_write.isEmpty()) {
+        if (mHashMode == HashMode::V5 || version_to_write.isEmpty()) {
             version_to_write = version::current_label();
             mVersionLabel = version_to_write;
         }
@@ -827,8 +827,7 @@ Loading_Errors StorageManager::LoadFromStorage(QTableWidget *const wr_table, Fil
         // 4. Проверка поддержки формата
         if (version::is_supported_label(read_version)) {
             // Версия файла — авторитетный источник режима хэширования:
-            // v3.00/v3.01 используют прежний (legacy) хэш, v3.02 — исправленный,
-            // v4.* — новый движок.
+            // v4.* — прежний движок, v5.* — актуальный.
             mHashMode = utils_global::hash_mode_from_label(read_version);
             mVersionLabel = read_version;
 
@@ -1123,7 +1122,7 @@ void StorageManager::SetName(const QString &name)
         mStorageName.clear();
         mStorageNameBackUp.clear();
         // Сбрасываем режим: следующее хранилище будет создано в актуальном формате.
-        mHashMode = HashMode::V4;
+        mHashMode = HashMode::V5;
         mVersionLabel = version::current_label();
         return;
     }
@@ -1143,9 +1142,9 @@ HashMode StorageManager::GetHashMode() const
     return mHashMode;
 }
 
-bool StorageManager::IsV3Hash() const
+bool StorageManager::IsV5Hash() const
 {
-    return is_v3(mHashMode);
+    return mHashMode == HashMode::V5;
 }
 
 void StorageManager::SetVersionLabel(const QString &label)
@@ -1243,7 +1242,7 @@ bool StorageManager::ConvertToCurrentFormat(const QTableWidget *const table, std
                                             std::shared_ptr<lfsr_rng::Generators> enc_inner,
                                             std::shared_ptr<lfsr_rng::Generators> dec_inner)
 {
-    if (!IsV3Hash() || mStorageName.isEmpty() || !table)
+    if (IsV5Hash() || mStorageName.isEmpty() || !table)
         return false;
     if (!enc || !dec || !enc_inner || !dec_inner)
         return false;
@@ -1279,7 +1278,7 @@ bool StorageManager::ConvertToCurrentFormat(const QTableWidget *const table, std
 
     // Переключаемся на актуальный формат: новые ключи и метка текущей версии.
     // Имя файла сменится отдельно (RenameStorage) после успешной записи.
-    mHashMode = HashMode::V4;
+    mHashMode = HashMode::V5;
     mVersionLabel = version::current_label();
     mEnc.gamma_gen = std::move(enc);
     mDec.gamma_gen = std::move(dec);

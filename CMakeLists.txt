@@ -127,8 +127,8 @@ set(COMMON_SRC
     ${UTILS_DIR}/global_data.h
     ${LFSR_DIR}/lfsr.h
     ${LFSR_DIR}/lfsr_hash.h
-    ${LFSR_DIR}/lfsr_v3.h
-    ${LFSR_DIR}/lfsr_hash_v3.h
+    ${LFSR_DIR}/lfsr_v4.h
+    ${LFSR_DIR}/lfsr_hash_v4.h
     ${LFSR_DIR}/lfsr_compat.h
 )
 

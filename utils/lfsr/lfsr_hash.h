@@ -162,6 +162,8 @@ public:
          */
     inline void add_salt(const salt &S)
     {
+        if (S.q < 0)
+            throw std::invalid_argument("lfsr_hash: показатель соли q не может быть отрицательным");
         g_251x4.next_simd(S.s0);
         g_241x4.next_simd(S.s1);
 
@@ -356,6 +358,24 @@ inline void arx_round8(u32 w[8])
     }
 }
 
+/**
+     * @brief Упаковать восемь 32-битных слов фолда в 128-битный выход.
+     * @details Каждое слово даёт два независимых байта:
+     *   out[2*j]   = (w >> 0)  ^ (w >> 16)
+     *   out[2*j+1] = (w >> 8)  ^ (w >> 24)
+     * Отображение u32 -> 16 бит имеет полный ранг 16 над GF(2), поэтому
+     * все восемь слов вместе дают все 128 независимых бит (в старой
+     * формуле (w << 7) ^ (w >> 9) старший бит второго байта дублировал
+     * младший бит первого, и выход имел ранг только 120).
+     */
+inline void fold_pack(const u32 w[8], uint8_t out[16])
+{
+    for (int j = 0; j < 8; ++j) {
+        out[2 * j] = static_cast<uint8_t>(w[j] ^ (w[j] >> 16));
+        out[2 * j + 1] = static_cast<uint8_t>((w[j] >> 8) ^ (w[j] >> 24));
+    }
+}
+
 inline void fold_store(const lane8 &a, u32 out[8])
 {
 #ifdef USE_AVX2
@@ -462,10 +482,7 @@ public:
         // GF(2), и над GF(p) из-за переносов).
         for (int r = 0; r < 3; ++r)
             arx_round8(w);
-        for (int j = 0; j < 8; ++j) {
-            out[2 * j] = static_cast<uint8_t>(w[j] ^ (w[j] >> 16));
-            out[2 * j + 1] = static_cast<uint8_t>((w[j] << 7) ^ (w[j] >> 9));
-        }
+        fold_pack(w, out);
     }
 
     /// Аккумулятор полосы (только для чтения; используется тестами).
@@ -581,7 +598,7 @@ inline key_ctx make_key(std::span<const std::byte> key)
     std::memcpy(kb, key.data(), key.size());
 
     uint8_t tag[16] = {};
-    static constexpr char DOM[] = "lfsr128-mac-v4"; // 15 символов + длина ключа
+    static constexpr char DOM[] = "lfsr128-mac-v5"; // 14 символов; 15-й байт — длина ключа
     std::memcpy(tag, DOM, sizeof(DOM) - 1);
     tag[15] = static_cast<uint8_t>(key.size());
 
@@ -610,7 +627,7 @@ inline key_ctx make_key(std::span<const std::byte> key)
 }
 
 /**
-     * @brief Потоковый 128-битный хэшер v4.
+     * @brief Потоковый 128-битный хэшер v5.
      * @details Один проход по данным: линейный LFSR-движок + нелинейный фолд,
      * результат фолда (с полной длиной) инжектируется в состояние перед
      * финализацией. Данные можно подавать кусками любого размера.
@@ -632,6 +649,7 @@ public:
          * @brief Включить keyed-режим (MAC).
          * @details Вызывать до первого update(): контекст задаёт стартовое
          * состояние, поэтому посреди сообщения его менять нельзя.
+         * @throws std::logic_error если данные уже подавались.
          */
     void set_key(const key_ctx &k)
     {
@@ -685,6 +703,8 @@ public:
     /// Добавить очередной кусок данных (состояние сохраняется между вызовами).
     void update(std::span<const std::byte> data)
     {
+        if (m_finished)
+            throw std::logic_error("lfsr_hash::hasher: update() после finish() требует reset()");
         const uint8_t *p = reinterpret_cast<const uint8_t *>(data.data());
         size_t n = data.size();
         m_len += n;
@@ -714,6 +734,9 @@ public:
     }
 
     /// Завершить сообщение и вернуть 128-битный хэш.
+    /// @details Вызывается один раз на сообщение; повторный вызов без
+    /// reset() — ошибка (иначе остаток буфера обработался бы дважды).
+    /// @throws std::logic_error при повторном вызове.
     u128 finish()
     {
         if (m_finished)
@@ -775,14 +798,13 @@ private:
         // с выходом напрямую.
         std::memcpy(w + 4, d, 16);
 
-        // Ключевые слова входят до feed-forward: разность ключа проходит
-        // через пять раундов ARX, а не складывается с готовым выходом.
+        // feed-forward снимаем до ввода ключа: тогда ключ попадает только
+        // в нелинейные раунды ARX и не складывается с готовым выходом.
+        u32 ff[8];
+        std::memcpy(ff, w, sizeof(w));
         if (m_keyed)
             for (int i = 0; i < 8; ++i)
                 w[i] ^= m_kw[i];
-
-        u32 ff[8];
-        std::memcpy(ff, w, sizeof(w));
         for (int r = 0; r < 5; ++r)
             arx_round8(w);
         for (int i = 0; i < 8; ++i)
@@ -801,6 +823,9 @@ private:
 
     void run_block(const uint8_t *p, size_t n)
     {
+        // Слитный движок — статик на константах K1/K2. Если коэффициенты
+        // генератора подменили, идём общим 16-байтным путём: результат
+        // тот же, скорость ниже, зато хэш не «врёт» по старым матрицам.
         if (m_g.standard_coeffs()) {
             m_g.fused_engine().process_blocks(reinterpret_cast<const std::byte *>(p), n / 512, m_g.g_251x4.state_ref(),
                                               m_g.g_241x4.state_ref());

@@ -187,7 +187,7 @@ void test_pin_session_and_phrase_hashes()
     const QByteArray phrase("master phrase");
     security::SecureByteArray secure_phrase{QByteArrayView(phrase)};
 
-    for (HashMode mode : {HashMode::V4, HashMode::V3Fixed, HashMode::V3Legacy}) {
+    for (HashMode mode : {HashMode::V5, HashMode::V4}) {
         auto s1 = utils_global::gen_hash_for_storage(QByteArrayView(phrase), mode);
         auto s2 = utils_global::gen_hash_for_storage(secure_phrase.view(), mode);
         assert(s1.first == s2.first && s1.second == s2.second);
@@ -251,12 +251,20 @@ void test_version_rules()
 {
     // Текущая версия берётся из constants.h и нигде в тесте не дублируется.
     const QString current = version::current_label();
-    assert(version::is_v4_label(current));
+    assert(version::is_v5_label(current));
     assert(version::is_supported_label(current));
-    assert(utils_global::version_label_for_mode(HashMode::V4) == current);
-    assert(utils_global::version_label_for_mode(HashMode::V3Fixed) == QStringLiteral("v3.02"));
+    assert(utils_global::version_label_for_mode(HashMode::V5) == current);
+    assert(utils_global::version_label_for_mode(HashMode::V4) == QStringLiteral("v4.03"));
 
-    // Любая минорная v4.* — один формат; новые выпуски не требуют правок.
+    // Любая минорная v5.* — один актуальный формат.
+    for (const char *label : {"v5.00", "v5.01", "v5.10", "v5.99"}) {
+        assert(version::is_v5_label(QString::fromLatin1(label)));
+        assert(version::is_supported_label(QString::fromLatin1(label)));
+        assert(utils_global::is_known_version_label(QString::fromLatin1(label)));
+        assert(utils_global::hash_mode_from_label(QString::fromLatin1(label)) == HashMode::V5);
+    }
+
+    // Любая минорная v4.* — один прежний формат; читается и конвертируется в v5.
     for (const char *label : {"v4.00", "v4.01", "v4.02", "v4.10", "v4.99"}) {
         assert(version::is_v4_label(QString::fromLatin1(label)));
         assert(version::is_supported_label(QString::fromLatin1(label)));
@@ -264,15 +272,13 @@ void test_version_rules()
         assert(utils_global::hash_mode_from_label(QString::fromLatin1(label)) == HashMode::V4);
     }
 
-    // Старые метки v3 читаются и дают свой режим хэша.
-    assert(version::is_supported_label(QStringLiteral("v3.00")));
-    assert(version::is_supported_label(QStringLiteral("v3.01")));
-    assert(version::is_supported_label(QStringLiteral("v3.02")));
-    assert(utils_global::hash_mode_from_label(QStringLiteral("v3.01")) == HashMode::V3Legacy);
-    assert(utils_global::hash_mode_from_label(QStringLiteral("v3.02")) == HashMode::V3Fixed);
+    // Легаси v3 больше не поддерживается.
+    for (const char *label : {"v3.00", "v3.01", "v3.02", "v3.03"}) {
+        assert(!version::is_supported_label(QString::fromLatin1(label)));
+    }
 
     // Мусор не считается известной меткой.
-    for (const char *label : {"", "v4.", "v4.1a", "v4", "v5.00", "4.02", "v3.03"}) {
+    for (const char *label : {"", "v4.", "v4.1a", "v4", "v5.", "v5.0a", "v5", "4.02"}) {
         assert(!version::is_supported_label(QString::fromLatin1(label)));
     }
 }
