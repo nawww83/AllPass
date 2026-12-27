@@ -13,9 +13,12 @@
 #include <QDate>
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QFileInfo>
+#include <QHash>
 #include <QIcon>
 #include <QInputDialog>
 #include <QLabel>
+#include <QSet>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPersistentModelIndex>
@@ -56,7 +59,7 @@ static int g_current_password_len;
 static int g_new_storage_with_transfer_mode = false;
 static int g_table_is_loading = false;
 static int g_use_usb_token = false;
-Q_GLOBAL_STATIC(QVector<QByteArray>, g_usb_hashes);
+Q_GLOBAL_STATIC(QVector<UsbToken>, g_usb_hashes);
 Q_GLOBAL_STATIC(StorageManager, storage_manager);
 
 namespace {
@@ -76,6 +79,39 @@ struct SecretStringDeleter
 const CryptoTableItem *as_crypto_item(const QTableWidgetItem *item)
 {
     return dynamic_cast<const CryptoTableItem *>(item);
+}
+
+// Сериализация полезной нагрузки USB-ключа: три хэша + UTF-8 имя + SHA-256.
+QByteArray build_usb_key_payload(const lfsr_hash::u128 &hash_storage, const lfsr_hash::u128 &hash_enc,
+                                 const lfsr_hash::u128 &hash_inner, const QString &key_name)
+{
+    QByteArray tmp4 = key_name.toUtf8();
+    QByteArray data;
+    data.reserve(3 * sizeof(lfsr_hash::u128) + tmp4.size() + 32);
+    data.append(utils::lfsr_hash_to_bytes(hash_storage));
+    data.append(utils::lfsr_hash_to_bytes(hash_enc));
+    data.append(utils::lfsr_hash_to_bytes(hash_inner));
+    data.append(tmp4);
+    utils::erase_bytes(tmp4);
+    data.append(QCryptographicHash::hash(data, QCryptographicHash::Sha256));
+    return data;
+}
+
+// Предложение заменить устаревший USB-ключ. Возвращает true, если
+// пользователь выбрал установку нового ключа с удалением старого.
+bool ask_replace_stale_usb_key(const QString &reason)
+{
+    QMessageBox mb(QMessageBox::Question, QObject::tr("USB-ключ устарел"),
+                   reason
+                       + QObject::tr("\n\nУстановить новый USB-ключ и удалить старый?\n"
+                                     "Для этого потребуется ввести мастер-фразу."));
+    QPushButton *replace_button =
+        mb.addButton(QObject::tr("Установить новый и удалить старый"), QMessageBox::AcceptRole);
+    QPushButton *later_button = mb.addButton(QObject::tr("Позже"), QMessageBox::RejectRole);
+    mb.setDefaultButton(later_button);
+    later_button->setFocus();
+    mb.exec();
+    return mb.clickedButton() == replace_button;
 }
 } // namespace
 
@@ -263,6 +299,30 @@ static void critical_message_box(const QString &title, const QString &message)
 {
     QMessageBox mb(QMessageBox::Critical, title, message);
     mb.exec();
+}
+
+// Запрос отображаемого имени USB-ключа. Пустая строка — пользователь отменил
+// ввод или не задал имя. Имя хранится в токене как есть, поэтому длина
+// ограничивается только полем ввода (без скрытого обрезания).
+static QString ask_usb_key_name(QWidget *parent, const QString &default_name)
+{
+    constexpr int max_name_len = constants::key_name_max_len;
+    QInputDialog dialog(parent);
+    dialog.setWindowTitle(QObject::tr("Имя USB-ключа"));
+    dialog.setLabelText(QObject::tr("Введите имя ключа (не более %1 символов):").arg(max_name_len));
+    dialog.setInputMode(QInputDialog::TextInput);
+    dialog.setTextValue(default_name.isEmpty() ? QObject::tr("Дефолтный ключ") : default_name);
+    if (auto *edit = dialog.findChild<QLineEdit *>())
+        edit->setMaxLength(max_name_len);
+    if (dialog.exec() != QDialog::Accepted)
+        return {};
+
+    const QString key_name = dialog.textValue();
+    if (key_name.isEmpty()) {
+        critical_message_box(QObject::tr("Ошибка имени ключа"), QObject::tr("Не задано имя ключа."));
+        return {};
+    }
+    return key_name;
 }
 
 // Сообщение после неудачной проверки PIN: либо сколько попыток осталось,
@@ -654,6 +714,11 @@ Widget::Widget(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
             g_use_usb_token = false;
             return;
         }
+        // Устаревший ключ уже запланировал переход к вводу мастер-фразы:
+        // не ставим второй такой же вызов, иначе фразу попросят дважды.
+        if (mStaleKeyFallbackScheduled) {
+            return;
+        }
     }
 #endif
     g_use_usb_token = false;
@@ -669,10 +734,15 @@ Widget::~Widget()
     password::pass_gen.reset();
 
     // Хэши USB-токенов тоже больше не нужны.
-    for (QByteArray &h : *g_usb_hashes) {
-        utils::erase_raw_bytes(reinterpret_cast<uint8_t *>(h.data()), h.size());
+    for (UsbToken &token : *g_usb_hashes) {
+        utils::erase_bytes(token.data);
+        token.file_path.clear();
     }
     g_usb_hashes->clear();
+
+    clear_key_replacement_material();
+    mReplacementOldPath.clear();
+    mReplacementKeyName.clear();
 
     delete ui;
 }
@@ -1138,13 +1208,13 @@ void Widget::finish_master_key()
     if (!storage_name.isEmpty() && storage_manager->IsSuccess()) {
         storage_manager->RemoveTmpFile();
 
-        load_storage();
+        const bool loaded = load_storage();
         emit table_changed();
 
         this->is_modified = false;
 
         storage_name = storage_manager->Name();
-        if (!storage_name.isEmpty()) {
+        if (loaded && !storage_name.isEmpty()) {
             QString status = QString::fromUtf8(" Активное хранилище: %1").arg(storage_name);
             // Версия в хвосте файла: видна всегда (у старой базы до конвертации
             // будет v4.*, после — текущая).
@@ -1157,11 +1227,26 @@ void Widget::finish_master_key()
                 status += QString::fromUtf8(" (обновлено)");
             }
             ui->lbl_active_storage->setText(status);
+
+            // База открыта по мастер-фразе после обнаружения старого ключа —
+            // устанавливаем новый ключ и удаляем старый.
+            if (mKeyReplacementPending) {
+                finish_key_replacement();
+            }
         } else {
             ui->lbl_active_storage->setText(QString::fromUtf8(" Активное хранилище: недоступно."));
+            if (!mStaleKeyFallbackScheduled) {
+                warning_message_box(QString::fromUtf8("Неудача"), QString::fromUtf8("Ключ не был установлен."));
+                if (mKeyReplacementPending) {
+                    cancel_key_replacement();
+                }
+            }
         }
-    } else {
+    } else if (!mStaleKeyFallbackScheduled) {
         warning_message_box(QString::fromUtf8("Неудача"), QString::fromUtf8("Ключ не был установлен."));
+        if (mKeyReplacementPending) {
+            cancel_key_replacement();
+        }
     }
 
     // Любой исход уже обработан: ключи автоконвертации больше не нужны
@@ -1169,6 +1254,144 @@ void Widget::finish_master_key()
     mConversionPending = false;
     utils::clear_lfsr_hash(mConversionEnc);
     utils::clear_lfsr_hash(mConversionInner);
+}
+
+void Widget::handle_stale_usb_key(const QString &reason)
+{
+    const QString old_path = mUsedUsbKeyPath;
+    const QString old_name = mUsedUsbKeyName;
+
+    g_use_usb_token = false;
+    mUsedUsbToken = false;
+
+    // Токен больше не нужен: затираем расшифрованные хэши.
+    for (UsbToken &token : *g_usb_hashes) {
+        utils::erase_bytes(token.data);
+        token.file_path.clear();
+    }
+    g_usb_hashes->clear();
+    QVector<UsbToken>().swap(*g_usb_hashes);
+
+    cancel_key_replacement();
+    bool replace = false;
+    if (!old_path.isEmpty()) {
+        replace = ask_replace_stale_usb_key(reason);
+    } else {
+        warning_message_box(QString::fromUtf8("USB-ключ устарел"),
+                            reason + QString::fromUtf8("\n\nВведите мастер-фразу, чтобы продолжить."));
+    }
+
+    if (replace) {
+        // Имя нового ключа можно изменить; по умолчанию подставляем имя
+        // старого ключа (или стандартное, если в токене его не было).
+        const QString key_name =
+            ask_usb_key_name(this, old_name.isEmpty() ? QString::fromUtf8("Дефолтный ключ") : old_name);
+        if (!key_name.isEmpty()) {
+            mKeyReplacementPending = true;
+            mReplacementOldPath = old_path;
+            mReplacementKeyName = key_name;
+        }
+    }
+
+    // Открыть существующее хранилище старым ключом нельзя — переходим
+    // к вводу мастер-фразы (после согласия она же нужна для нового ключа).
+    mStaleKeyFallbackScheduled = true;
+    QTimer::singleShot(0, this, [this]() { update_master_phrase(); });
+}
+
+void Widget::clear_key_replacement_material()
+{
+    mKeyReplacementMaterialReady = false;
+    utils::clear_lfsr_hash(mReplacementStorageV4);
+    utils::clear_lfsr_hash(mReplacementEncryptionV4);
+    utils::clear_lfsr_hash(mReplacementInnerV4);
+    utils::clear_lfsr_hash(mReplacementStorageV5);
+    utils::clear_lfsr_hash(mReplacementEncryptionV5);
+    utils::clear_lfsr_hash(mReplacementInnerV5);
+}
+
+void Widget::cancel_key_replacement()
+{
+    clear_key_replacement_material();
+    mKeyReplacementPending = false;
+    mReplacementOldPath.clear();
+    mReplacementKeyName.clear();
+}
+
+void Widget::finish_key_replacement()
+{
+    if (!mKeyReplacementPending) {
+        return;
+    }
+
+    const QString old_path = mReplacementOldPath;
+    const QString key_name = mReplacementKeyName;
+    if (!mKeyReplacementMaterialReady || old_path.isEmpty()) {
+        cancel_key_replacement();
+        return;
+    }
+
+    // Имя токена должно соответствовать активному файлу хранилища, а режим
+    // хэшей шифрования — фактическому формату содержимого (после возможной
+    // автоконвертации v4 -> v5 и переименования базы).
+    const QString active_name = storage_manager->Name();
+    lfsr_hash::u128 hash_storage{0, 0};
+    bool name_found = false;
+    if (utils_global::generate_storage_name(mReplacementStorageV5, HashMode::V5) == active_name) {
+        hash_storage = mReplacementStorageV5;
+        name_found = true;
+    } else if (utils_global::generate_storage_name(mReplacementStorageV4, HashMode::V4) == active_name) {
+        hash_storage = mReplacementStorageV4;
+        name_found = true;
+    }
+
+    if (!name_found) {
+        warning_message_box(QString::fromUtf8("Замена USB-ключа"),
+                            QString::fromUtf8("Не удалось установить новый ключ: "
+                                              "активное хранилище не совпадает с мастер-фразой."));
+        cancel_key_replacement();
+        return;
+    }
+
+    const HashMode content_mode = storage_manager->GetHashMode();
+    lfsr_hash::u128 hash_enc = content_mode == HashMode::V5 ? mReplacementEncryptionV5 : mReplacementEncryptionV4;
+    lfsr_hash::u128 hash_inner = content_mode == HashMode::V5 ? mReplacementInnerV5 : mReplacementInnerV4;
+
+    QByteArray data = build_usb_key_payload(hash_storage, hash_enc, hash_inner, key_name);
+    utils::clear_lfsr_hash(hash_storage);
+    utils::clear_lfsr_hash(hash_enc);
+    utils::clear_lfsr_hash(hash_inner);
+
+    const QString root_path = QFileInfo(old_path).absolutePath();
+    const QString token_file_name = active_name + QStringLiteral(".enc");
+
+    bool ok = false;
+    bool old_removed = true;
+    QString error;
+    {
+        auto pin_bytes = utils_global::get_global_pin_decrypted();
+        if (pin_bytes.isEmpty()) {
+            error = QString::fromUtf8("Не удалось получить PIN-код сеанса.");
+        } else {
+            std::string_view pin_view(pin_bytes.constData(), static_cast<size_t>(pin_bytes.size()));
+            UsbStorages writer{pin_view};
+            ok = writer.writeTokenTo(root_path, token_file_name, data, old_path, &old_removed, &error);
+        }
+    }
+    utils::erase_bytes(data);
+    cancel_key_replacement();
+
+    if (!ok) {
+        warning_message_box(QString::fromUtf8("Замена USB-ключа"),
+                            QString::fromUtf8("Не удалось установить новый USB-ключ.\n%1").arg(error));
+    } else if (!old_removed) {
+        warning_message_box(QString::fromUtf8("Замена USB-ключа"),
+                            QString::fromUtf8("Новый USB-ключ установлен, но старый файл удалить не удалось. "
+                                              "Удалите его с носителя вручную."));
+    } else {
+        information_message_box(QString::fromUtf8("Замена USB-ключа"),
+                                QString::fromUtf8("Новый USB-ключ установлен, старый ключ удалён."));
+    }
 }
 
 void Widget::finish_password_generator()
@@ -1209,6 +1432,10 @@ void Widget::update_master_phrase()
     mStorageRenamed = false;
     utils::clear_lfsr_hash(mConversionEnc);
     utils::clear_lfsr_hash(mConversionInner);
+    mStaleKeyFallbackScheduled = false;
+    mUsedUsbKeyPath.clear();
+    mUsedUsbKeyName.clear();
+    clear_key_replacement_material();
 
     // Хранилище считается существующим и при наличии только скрытой
     // резервной копии: иначе после удаления основного файла режим хэширования
@@ -1273,10 +1500,29 @@ void Widget::update_master_phrase()
                 mConversionInner = utils_global::gen_hash_for_inner_encryption(textBytes.view(), HashMode::V5);
                 mConversionPending = true;
             }
+
+            if (mKeyReplacementPending) {
+                // Готовим хэши для нового USB-ключа, пока мастер-фраза
+                // доступна. Итоговый режим содержимого и имя файла станут
+                // известны после загрузки и возможной конвертации базы.
+                mReplacementStorageV4 = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V4);
+                mReplacementEncryptionV4 = utils_global::gen_hash_for_encryption(textBytes.view(), HashMode::V4);
+                mReplacementInnerV4 = utils_global::gen_hash_for_inner_encryption(textBytes.view(), HashMode::V4);
+                mReplacementStorageV5 = utils_global::gen_hash_for_storage(textBytes.view(), HashMode::V5);
+                mReplacementEncryptionV5 = utils_global::gen_hash_for_encryption(textBytes.view(), HashMode::V5);
+                mReplacementInnerV5 = utils_global::gen_hash_for_inner_encryption(textBytes.view(), HashMode::V5);
+                mKeyReplacementMaterialReady = true;
+            }
         } else {
             // Файла нет — значит создаётся новое хранилище в актуальном
             // формате. Имя уже вычислено выше (v5_name).
             storage_name = v5_name;
+
+            // Старый ключ заменять не для чего: пользователь ввёл фразу
+            // нового хранилища.
+            if (mKeyReplacementPending) {
+                cancel_key_replacement();
+            }
 
             // Просим повторить фразу, чтобы исключить опечатку
             // (иначе опечатка молча создаёт новую пустую базу).
@@ -1307,20 +1553,56 @@ void Widget::update_master_phrase()
     };
     constexpr size_t single_hash_size = sizeof(lfsr_hash::u128); // 16 байт
     DecoupledHashes result = {{0, 0}, {0, 0}, {0, 0}};
+    QString selected_usb_key_path;
 
     if (g_use_usb_token) {
-        // Подготавливаем список имён
-        QStringList items;
-        for (auto &data : std::as_const(*g_usb_hashes)) {
-            const auto total_bytes = data.size();
-            const char *src_ptr = data.constData();
-            // Извлекаем имя ключа
-            if (total_bytes > 3 * single_hash_size) {
-                int offset = 3 * single_hash_size;
-                int data_length = total_bytes - offset;
-                // Безопасно создаем QString прямо из участка памяти
-                items << QString::fromUtf8(src_ptr + offset, data_length);
+        const QVector<UsbToken> &tokens = *g_usb_hashes;
+
+        // Каждый пункт списка хранит ссылку на конкретный токен: при выборе
+        // нельзя сопоставлять ключ только по отображаемому имени — на носителе
+        // могут одновременно лежать старый и новый ключ с одинаковым именем.
+        struct UsbKeyItem
+        {
+            int token_index = -1;
+            QString key_name;
+            QString label;
+        };
+        QVector<UsbKeyItem> key_items;
+        QHash<QString, int> name_counts;
+        for (int i = 0; i < tokens.size(); ++i) {
+            const UsbToken &token = tokens.at(i);
+            const auto total_bytes = token.data.size();
+            // Нужны 48 байт хэшей + непустое имя ключа.
+            if (total_bytes <= static_cast<int>(3 * single_hash_size))
+                continue;
+
+            const char *src_ptr = token.data.constData();
+            const int offset = 3 * single_hash_size;
+            const QString key_name = QString::fromUtf8(src_ptr + offset, total_bytes - offset);
+            ++name_counts[key_name];
+            key_items.append({i, key_name, key_name});
+        }
+
+        // Одинаковые отображаемые имена различаем по имени файла токена,
+        // а при совпадении и имён файлов — по полному пути.
+        QSet<QString> used_labels;
+        for (UsbKeyItem &item : key_items) {
+            const UsbToken &token = tokens.at(item.token_index);
+            if (name_counts.value(item.key_name) > 1) {
+                item.label = QStringLiteral("%1 — %2").arg(item.key_name, QFileInfo(token.file_path).fileName());
+                if (used_labels.contains(item.label)) {
+                    item.label = QStringLiteral("%1 — %2").arg(item.key_name, token.file_path);
+                }
             }
+            if (used_labels.contains(item.label)) {
+                int suffix = 2;
+                QString unique_label = item.label;
+                while (used_labels.contains(unique_label)) {
+                    unique_label = QStringLiteral("%1 (%2)").arg(item.label).arg(suffix++);
+                }
+                item.label = unique_label;
+            }
+            used_labels.insert(item.label);
         }
 
         // Свежие ключи удобнее видеть сверху. Имена обычно содержат версию,
@@ -1330,8 +1612,18 @@ void Widget::update_master_phrase()
             QCollator collator;
             collator.setCaseSensitivity(Qt::CaseInsensitive);
             collator.setNumericMode(true);
-            std::sort(items.begin(), items.end(),
-                      [&collator](const QString &lhs, const QString &rhs) { return collator.compare(lhs, rhs) > 0; });
+            std::sort(key_items.begin(), key_items.end(), [&collator](const UsbKeyItem &lhs, const UsbKeyItem &rhs) {
+                const int by_name = collator.compare(lhs.key_name, rhs.key_name);
+                if (by_name != 0)
+                    return by_name > 0;
+                return collator.compare(lhs.label, rhs.label) < 0;
+            });
+        }
+
+        QStringList items;
+        items.reserve(key_items.size());
+        for (const UsbKeyItem &item : std::as_const(key_items)) {
+            items << item.label;
         }
 
         QInputDialog dialog(this);
@@ -1352,54 +1644,60 @@ void Widget::update_master_phrase()
             }
         }
 
-        QString selected_item;
+        QString selected_label;
         // Запускаем окно и проверяем, что нажал пользователь
         if (dialog.exec() == QDialog::Accepted) {
             // Пользователь выбрал элемент и нажал "Выбрать" (или Enter)
-            selected_item = dialog.textValue();
+            selected_label = dialog.textValue();
         } else {
             g_use_usb_token = false;
             return;
         }
 
-        for (auto &data : std::as_const(*g_usb_hashes)) {
-            const auto total_bytes = data.size();
-            // Нужны 48 байт хэшей + непустое имя ключа.
-            if (total_bytes <= static_cast<int>(3 * single_hash_size))
-                continue;
-
-            const char *src_ptr = data.constData();
-            const int offset = 3 * single_hash_size;
-
-            // Сначала сверяем имя: иначе при несовпадении в result остаются
-            // хэши последнего токена из списка.
-            if (selected_item != QString::fromUtf8(src_ptr + offset, total_bytes - offset))
-                continue;
-
-            std::copy_n(src_ptr, 8, reinterpret_cast<char *>(&result.storage.first));
-            std::copy_n(src_ptr + 8, 8, reinterpret_cast<char *>(&result.storage.second));
-
-            std::copy_n(src_ptr + 16, 8, reinterpret_cast<char *>(&result.encryption.first));
-            std::copy_n(src_ptr + 24, 8, reinterpret_cast<char *>(&result.encryption.second));
-
-            std::copy_n(src_ptr + 32, 8, reinterpret_cast<char *>(&result.inner_encryption.first));
-            std::copy_n(src_ptr + 40, 8, reinterpret_cast<char *>(&result.inner_encryption.second));
-
-            result.key_name = selected_item;
-            break;
+        // Метки уникальны, поэтому находим именно выбранный пункт списка.
+        const UsbKeyItem *selected_key = nullptr;
+        for (const UsbKeyItem &item : std::as_const(key_items)) {
+            if (item.label == selected_label) {
+                selected_key = &item;
+                break;
+            }
         }
 
-        if (result.key_name.isEmpty()) {
+        if (!selected_key) {
             warning_message_box(QString::fromUtf8("Ошибка ключа."),
                                 QString::fromUtf8("Выбранный ключ не найден на носителе. "
                                                   "Проверьте, что USB-токен подключён."));
             g_use_usb_token = false;
             return;
         }
+
+        const UsbToken &token = tokens.at(selected_key->token_index);
+        const char *src_ptr = token.data.constData();
+
+        std::copy_n(src_ptr, 8, reinterpret_cast<char *>(&result.storage.first));
+        std::copy_n(src_ptr + 8, 8, reinterpret_cast<char *>(&result.storage.second));
+
+        std::copy_n(src_ptr + 16, 8, reinterpret_cast<char *>(&result.encryption.first));
+        std::copy_n(src_ptr + 24, 8, reinterpret_cast<char *>(&result.encryption.second));
+
+        std::copy_n(src_ptr + 32, 8, reinterpret_cast<char *>(&result.inner_encryption.first));
+        std::copy_n(src_ptr + 40, 8, reinterpret_cast<char *>(&result.inner_encryption.second));
+
+        // В токене и при замене сохраняется исходное отображаемое имя,
+        // без добавленного для списка имени файла.
+        result.key_name = selected_key->key_name;
+        selected_usb_key_path = token.file_path;
     } // use usb token
 
     // Запоминаем способ открытия: при неудаче с токеном предложим фразу.
     mUsedUsbToken = g_use_usb_token;
+    if (g_use_usb_token) {
+        mUsedUsbKeyPath = selected_usb_key_path;
+        mUsedUsbKeyName = result.key_name;
+    } else {
+        mUsedUsbKeyPath.clear();
+        mUsedUsbKeyName.clear();
+    }
 
     storage_manager->BeforeUpdate();
     {
@@ -1412,21 +1710,6 @@ void Widget::update_master_phrase()
         // Для USB-ключа имя хранилища берётся из хэшей токена, для фразы —
         // уже вычислено выше (и по нему проверялось существование файла).
         if (g_use_usb_token) {
-            // Сообщение о непригодном ключе: токен помнит старые хэши, а база
-            // уже переведена в v5, поэтому расшифровать её этим ключом нельзя.
-            const auto report_stale_key = [this]() {
-                g_use_usb_token = false;
-                for (QByteArray &h : *g_usb_hashes) {
-                    utils::erase_raw_bytes(reinterpret_cast<uint8_t *>(h.data()), h.size());
-                }
-                g_usb_hashes->clear();
-                warning_message_box(QString::fromUtf8("Ключ устарел."),
-                                    QString::fromUtf8("Хранилище было переведено в новый формат, "
-                                                      "и этот USB-ключ к нему больше не подходит. "
-                                                      "Введите мастер-фразу, чтобы продолжить, "
-                                                      "и при необходимости создайте новый ключ."));
-            };
-
             // Токен хранит хэши, вычисленные в том режиме, в котором создавался
             // ключ, поэтому имя проверяем во всех поддерживаемых режимах.
             const QString v5_name = utils_global::generate_storage_name(result.storage, HashMode::V5);
@@ -1454,8 +1737,12 @@ void Widget::update_master_phrase()
                 // Токен не нашёл ни старое имя, ни новое, но в каталоге есть
                 // хранилище (например, база уже переведена в v5, а ключ
                 // помнит старые хэши). Не создаём пустую базу — предлагаем
-                // ввести мастер-фразу.
-                report_stale_key();
+                // заменить ключ и ввести мастер-фразу.
+                utils::clear_lfsr_hash(result.storage);
+                utils::clear_lfsr_hash(result.encryption);
+                utils::clear_lfsr_hash(result.inner_encryption);
+                handle_stale_usb_key(QString::fromUtf8(
+                    "Хранилище уже переведено в новый формат, и этот USB-ключ к нему больше не подходит."));
                 return;
             } else {
                 // Хранилища на этом компьютере ещё нет — создадим новое
@@ -1511,13 +1798,14 @@ void Widget::update_master_phrase()
 
     // 1. Локальный защищённый буфер мастер-фразы затирается деструктором.
     // 2. БЕЗОПАСНО зануляем содержимое хэшей внутри глобального вектора.
-    for (QByteArray &h : *g_usb_hashes) {
-        utils::erase_raw_bytes(reinterpret_cast<uint8_t *>(h.data()), h.size());
+    for (UsbToken &token : *g_usb_hashes) {
+        utils::erase_bytes(token.data);
+        token.file_path.clear();
     }
 
     // 3. Полностью сбрасываем сам глобальный контейнер, чтобы он освободил память кучи.
     g_usb_hashes->clear();
-    QVector<QByteArray>().swap(*g_usb_hashes);
+    QVector<UsbToken>().swap(*g_usb_hashes);
 
     utils::clear_lfsr_hash(result.encryption);
     utils::clear_lfsr_hash(result.inner_encryption);
@@ -1831,7 +2119,7 @@ bool Widget::save_to_store()
     return storage_manager->SaveToStorage(table);
 }
 
-void Widget::load_storage()
+bool Widget::load_storage()
 {
     // Содержимое таблицы заменяется целиком — старый запрос к новым данным
     // не относится. Заодно стираем возможный фрагмент пароля из поля поиска.
@@ -1860,7 +2148,7 @@ void Widget::load_storage()
         critical_message_box(QString::fromUtf8("Ошибка загрузки хранилища."),
                              QString::fromUtf8("Внутренняя ошибка: таблица не была очищена "
                                                "перед загрузкой. Данные не загружены."));
-        return;
+        return false;
     case Loading_Errors::NEW_STORAGE:
         try_load_from_backup = true;
         break;
@@ -1881,24 +2169,24 @@ void Widget::load_storage()
         critical_message_box(QString::fromUtf8("Ошибка шифрования."),
                              QString::fromUtf8("Неизвестная ошибка шифрования."));
         storage_manager->SetName("");
-        return;
+        return false;
         break;
     case Loading_Errors::EMPTY_STORAGE:
         critical_message_box(QString::fromUtf8("Ошибка имени хранилища."),
                              QString::fromUtf8("Пустое хранилище: не удалось сформировать имя хранилища."));
         storage_manager->SetName("");
-        return;
+        return false;
         break;
     case Loading_Errors::UNKNOWN_FORMAT:
         critical_message_box(QString::fromUtf8("Ошибка формата."), QString::fromUtf8("Неизвестная версия формата."));
         storage_manager->SetName("");
-        return;
+        return false;
         break;
     default:
         critical_message_box(QString::fromUtf8("Ошибка обработки результата загрузки."),
                              QString::fromUtf8("Неизвестный тип результата загрузки хранилища."));
         storage_manager->SetName("");
-        return;
+        return false;
         break;
     }
     if (try_load_from_backup) {
@@ -1917,13 +2205,13 @@ void Widget::load_storage()
             critical_message_box(QString::fromUtf8("Ошибка загрузки резервной копии."),
                                  QString::fromUtf8("Внутренняя ошибка: таблица не была очищена "
                                                    "перед загрузкой резервной копии."));
-            return;
+            return false;
         case Loading_Errors::NEW_STORAGE:
             if (!was_failure && !storage_manager->TmpFileIsExist()) {
                 information_message_box(QString::fromUtf8("Успех."), QString::fromUtf8("Создано новое хранилище."));
             } else if (storage_manager->TmpFileIsExist()) {
                 storage_manager->SetTryToLoadFromTmp();
-                return;
+                return true;
             }
             break;
         case Loading_Errors::CANNOT_BE_OPENED:
@@ -1933,43 +2221,39 @@ void Widget::load_storage()
             if (usb_attempt) {
                 // Токен мог быть создан для старой базы: после
                 // автоконвертации его legacy-хэши уже не подходят.
-                g_use_usb_token = false;
-                warning_message_box(QString::fromUtf8("USB-ключ не подходит."),
-                                    QString::fromUtf8("Не удалось открыть хранилище этим ключом. "
-                                                      "Возможно, база была переведена в новый формат. "
-                                                      "Введите мастер-фразу, чтобы продолжить, "
-                                                      "и при необходимости создайте новый ключ."));
-                QTimer::singleShot(0, this, [this]() { update_master_phrase(); });
+                // Предлагаем заменить ключ и переходим к мастер-фразе.
+                handle_stale_usb_key(QString::fromUtf8("Не удалось открыть хранилище этим USB-ключом: "
+                                                       "возможно, база была переведена в новый формат."));
             } else {
                 warning_message_box(QString::fromUtf8("Ошибка загрузки хранилища."),
                                     QString::fromUtf8("Ошибка при загрузки файла из резервной копии."));
             }
-            return;
+            return false;
             break;
         case Loading_Errors::EMPTY_ENCRYPTION:
             critical_message_box(QString::fromUtf8("Ошибка шифрования."),
                                  QString::fromUtf8("Неизвестная ошибка шифрования."));
             storage_manager->SetName("");
-            return;
+            return false;
             break;
         case Loading_Errors::EMPTY_STORAGE:
             critical_message_box(
                 QString::fromUtf8("Ошибка имени хранилища."),
                 QString::fromUtf8("Пустое резервное хранилище: не удалось сформировать имя хранилища."));
             storage_manager->SetName("");
-            return;
+            return false;
             break;
         case Loading_Errors::UNKNOWN_FORMAT:
             critical_message_box(QString::fromUtf8("Ошибка формата."),
                                  QString::fromUtf8("Неизвестная версия формата в резервном хранилище."));
             storage_manager->SetName("");
-            return;
+            return false;
             break;
         default:
             critical_message_box(QString::fromUtf8("Ошибка обработки результата загрузки."),
                                  QString::fromUtf8("Неизвестный тип результата загрузки резервного хранилища."));
             storage_manager->SetName("");
-            return;
+            return false;
             break;
         }
     }
@@ -1982,6 +2266,7 @@ void Widget::load_storage()
         // именем — приводим имя к текущему формату.
         migrate_storage_name();
     }
+    return true;
 }
 
 void Widget::convert_legacy_storage()
@@ -2164,34 +2449,9 @@ void Widget::btn_create_usb_key_clicked()
         return;
     }
 
-    // Имя ключа хранится в токене как есть, без фиксированного поля, поэтому
-    // ограничение — только разумный предел интерфейса. Раньше имя молча
-    // обрезалось до 20 символов, и длинное имя потом «терялось» при чтении.
-    constexpr int max_name_len = constants::key_name_max_len;
-    QInputDialog name_dialog(this);
-    name_dialog.setWindowTitle(tr("Ввод названия"));
-    name_dialog.setLabelText(tr("Введите имя ключа (не более %1 символов):").arg(max_name_len));
-    name_dialog.setInputMode(QInputDialog::TextInput);
-    name_dialog.setTextValue(QString::fromUtf8("Дефолтный ключ"));
-    // Ограничиваем длину на уровне поля: лишние символы не вводятся вовсе,
-    // чтобы имя не обрезалось незаметно для пользователя.
-    if (auto *name_edit = name_dialog.findChild<QLineEdit *>())
-        name_edit->setMaxLength(max_name_len);
-    if (name_dialog.exec() != QDialog::Accepted)
+    const QString key_name = ask_usb_key_name(this, QString::fromUtf8("Дефолтный ключ"));
+    if (key_name.isEmpty())
         return;
-
-    QString key_name = name_dialog.textValue();
-
-    if (key_name.length() > max_name_len) {
-        critical_message_box(QString::fromUtf8("Ошибка имени ключа"),
-                             tr("Имя ключа длиннее %1 символов. Сократите его.").arg(max_name_len));
-        return;
-    }
-
-    if (key_name.isEmpty()) {
-        critical_message_box(QString::fromUtf8("Ошибка имени ключа"), QString::fromUtf8("Не задано имя ключа."));
-        return;
-    }
 
     warning_message_box(
         QString::fromUtf8(""),
@@ -2243,23 +2503,7 @@ void Widget::btn_create_usb_key_clicked()
 
     const QString file_name = active_name + QStringLiteral(".enc");
 
-    // 1. Кодируем имя ключа напрямую в буфер
-    QByteArray tmp4 = key_name.toUtf8();
-
-    QByteArray data;
-    data.reserve(3 * sizeof(lfsr_hash::u128) + tmp4.size() + 32);
-
-    // 2. Последовательно добавляем хэши и сразу затираем промежуточную память
-    data.append(utils::lfsr_hash_to_bytes(hash_storage));
-    data.append(utils::lfsr_hash_to_bytes(hash_enc));
-    data.append(utils::lfsr_hash_to_bytes(hash_inn_enc));
-
-    // 3. Добавляем имя ключа и очищаем его локальную UTF-8 копию
-    data.append(tmp4);
-    utils::erase_bytes(tmp4);
-
-    // Хэшируем накопленный буфер data и сразу дописываем результат в его хвост
-    data.append(QCryptographicHash::hash(data, QCryptographicHash::Sha256));
+    QByteArray data = build_usb_key_payload(hash_storage, hash_enc, hash_inn_enc, key_name);
 
     utils::clear_lfsr_hash(hash_storage);
     utils::clear_lfsr_hash(hash_enc);

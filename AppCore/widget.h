@@ -94,7 +94,7 @@ private slots:
 
     bool save_to_store();
 
-    void load_storage();
+    bool load_storage();
 
     void update_number_of_rows();
 
@@ -157,6 +157,32 @@ private:
     // Текущая попытка открытия использует USB-токен (нужно для отката
     // на ввод мастер-фразы, если ключ устарел).
     bool mUsedUsbToken = false;
+    // Выбранный USB-ключ: путь к файлу на носителе и его отображаемое имя.
+    // Нужны, чтобы после открытия по мастер-фразе заменить устаревший ключ.
+    QString mUsedUsbKeyPath;
+    QString mUsedUsbKeyName;
+    // Фоновый переход к вводу мастер-фразы после обнаружения старого ключа:
+    // не показываем дополнительное предупреждение о неудачном открытии.
+    bool mStaleKeyFallbackScheduled = false;
+
+    // Замена устаревшего USB-ключа: пользователь согласился установить
+    // новый ключ и удалить старый. Хэши нового ключа считаются в момент
+    // ввода мастер-фразы, пока её байты ещё в памяти.
+    bool mKeyReplacementPending = false;
+    bool mKeyReplacementMaterialReady = false;
+    QString mReplacementOldPath;
+    QString mReplacementKeyName;
+    lfsr_hash::u128 mReplacementStorageV4{0, 0};
+    lfsr_hash::u128 mReplacementEncryptionV4{0, 0};
+    lfsr_hash::u128 mReplacementInnerV4{0, 0};
+    lfsr_hash::u128 mReplacementStorageV5{0, 0};
+    lfsr_hash::u128 mReplacementEncryptionV5{0, 0};
+    lfsr_hash::u128 mReplacementInnerV5{0, 0};
+
+    void handle_stale_usb_key(const QString &reason);
+    void clear_key_replacement_material();
+    void cancel_key_replacement();
+    void finish_key_replacement();
 
     void convert_legacy_storage();
     void migrate_storage_name();

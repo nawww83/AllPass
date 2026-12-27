@@ -9,7 +9,7 @@
 // а правила совместимости собраны в utils/version.h.
 // Метки v4.* — прежний поддерживаемый формат; все v5.* — один текущий формат.
 inline constexpr auto G_VERSION_PREFIX = '#';
-inline constexpr auto G_VERSION_LABEL = "#v5.00";
+inline constexpr auto G_VERSION_LABEL = "#v5.01";
 
 namespace constants {
 inline const int pin_code_len = 5;              // Длина пин-кода.

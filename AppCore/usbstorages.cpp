@@ -317,12 +317,12 @@ void UsbStorages::fill_usb_info(const QString &root_path)
 /**
  * @brief Прямое чтение токенов с USB-носителя.
  * @param root_path Корень usb-токена.
- * @return Валидный вектор сырых байтовых массивов Base64.
+ * @return Вектор сырых байтов токенов вместе с путями к их файлам.
  */
-static QVector<QByteArray> read_tokens(const QString &root_path)
+static QVector<UsbToken> read_tokens(const QString &root_path)
 {
     QDir usbDir(root_path);
-    QVector<QByteArray> tokens;
+    QVector<UsbToken> tokens;
 
     // Фильтруем поиск только по файлам *.enc в корне диска
     QStringList filters{"*.enc"};
@@ -346,8 +346,12 @@ static QVector<QByteArray> read_tokens(const QString &root_path)
                 // Принудительно изолируем массив в куче, чтобы владение было монопольным
                 base64Bytes.detach();
 
-                // Добавляем токен в вектор
-                tokens.append(base64Bytes);
+                // Добавляем токен вместе с путём к файлу: он понадобится
+                // для удаления устаревшего ключа после установки нового.
+                UsbToken token;
+                token.data = base64Bytes;
+                token.file_path = file_info.absoluteFilePath();
+                tokens.append(token);
 
                 // Гарантированно затираем локальную переменную
                 utils::erase_bytes(base64Bytes);
@@ -463,14 +467,14 @@ UsbStorages::~UsbStorages()
     utils::erase_string(m_pid);
 }
 
-QVector<QByteArray> UsbStorages::tryToReadKey()
+QVector<UsbToken> UsbStorages::tryToReadKey()
 {
 #if defined(Q_OS_WIN)
     const auto allDrives = removable_volumes();
 #else
     const auto allDrives = QStorageInfo::mountedVolumes();
 #endif
-    QVector<QByteArray> tokens;
+    QVector<UsbToken> tokens;
 
     for (const QStorageInfo &storage : std::as_const(allDrives)) {
         if (!storage.isValid() || !storage.isReady())
@@ -496,12 +500,12 @@ QVector<QByteArray> UsbStorages::tryToReadKey()
 #else
             fill_usb_info(m_rootPath);
 #endif
-            QVector<QByteArray> usb_keys = read_tokens(m_rootPath);
+            QVector<UsbToken> usb_keys = read_tokens(m_rootPath);
             QByteArray strongMasterKey = makePinTokenMasterKey(m_vid, m_pid, m_hardwareSerial, m_pinBuffer);
 
-            for (const QByteArray &usb_key_bytes : std::as_const(usb_keys)) {
+            for (const UsbToken &usb_token : std::as_const(usb_keys)) {
                 // 1. Явно создаем Unicode-строку для совместимости с сигнатурой decrypt
-                QString usb_key_str = QString::fromUtf8(usb_key_bytes);
+                QString usb_key_str = QString::fromUtf8(usb_token.data);
 
                 // 2. Передаем её в шифратор
                 QByteArray data = CollatzCipher256::decrypt(usb_key_str, strongMasterKey);
@@ -547,16 +551,137 @@ QVector<QByteArray> UsbStorages::tryToReadKey()
                 data.resize(hashes_total_size + variable_data_size);
 
                 // Добавляем очищенный валидный токен в результирующий вектор
-                tokens.append(data);
+                UsbToken token;
+                token.data = data;
+                token.file_path = usb_token.file_path;
+                tokens.append(token);
                 utils::erase_bytes(data);
             }
-            for (QByteArray &k : usb_keys) {
-                utils::erase_bytes(k);
+            for (UsbToken &k : usb_keys) {
+                utils::erase_bytes(k.data);
+                k.file_path.clear();
             }
             utils::erase_bytes(strongMasterKey);
         }
     }
     return tokens;
+}
+
+bool UsbStorages::writeEncryptedToken(const QString &root_path, const QString &token_name, const QByteArray &data,
+                                      const QString &old_token_path, bool *old_removed, QString *error)
+{
+    if (old_removed) {
+        *old_removed = true;
+    }
+    if (root_path.isEmpty() || token_name.isEmpty() || data.isEmpty()) {
+        if (error) {
+            *error = QString::fromUtf8("Не заданы параметры для записи USB-ключа.");
+        }
+        return false;
+    }
+
+    // 1. Генерируем 256-битный мастер-ключ через PBKDF2
+    QByteArray strongMasterKey = makePinTokenMasterKey(m_vid, m_pid, m_hardwareSerial, m_pinBuffer);
+
+    // Получаем зашифрованный токен Base64
+    QString usb_key = CollatzCipher256::encrypt(data, strongMasterKey);
+
+    // Незамедлительно уничтожаем PBKDF2 мастер-ключ системными нулями
+    utils::erase_bytes(strongMasterKey);
+
+    // Преобразуем строку токена в чистый однобайтовый ASCII-массив для записи на диск
+    QByteArray usb_key_bytes = usb_key.toUtf8();
+
+    // КРИТИЧЕСКАЯ ОЧИСТКА: Нам больше не нужна Unicode-строка в куче, затираем её на месте
+    usb_key.detach();
+    utils::erase_string(usb_key);
+
+    // 2. Запись на носитель в чистом бинарном режиме (без QTextStream)
+    const QString fullPath = QDir::cleanPath(root_path + QDir::separator() + token_name);
+    QFile file(fullPath);
+    bool written_ok = false;
+    QString write_error;
+
+    // Открываем файл в строго бинарном режиме WriteOnly (без флага Text)
+    if (file.open(QIODevice::WriteOnly)) {
+        // Принудительно изолируем байты перед физической записью на сектор флешки
+        usb_key_bytes.detach();
+
+        const qint64 written = file.write(usb_key_bytes);
+        const bool flushed = file.flush();
+        file.close();
+        if (written == usb_key_bytes.size() && flushed) {
+            written_ok = true;
+        } else {
+            write_error = QString::fromUtf8("Крипто-токен записан не полностью.");
+        }
+    } else {
+        write_error = QString::fromUtf8("Крипто-токен не может быть записан на носитель.");
+    }
+
+    // 3. Гарантированно затираем ASCII-копию токена в куче системными нулями
+    utils::erase_bytes(usb_key_bytes);
+
+    if (!written_ok) {
+        if (error) {
+            *error = write_error;
+        }
+        return false;
+    }
+
+    // 4. После успешной записи нового ключа удаляем старый файл, если это
+    // другой файл (при совпадении имени старый ключ уже перезаписан).
+    const QString old_clean = old_token_path.isEmpty() ? QString() : QDir::cleanPath(old_token_path);
+#ifdef Q_OS_WIN
+    constexpr Qt::CaseSensitivity path_case = Qt::CaseInsensitive;
+#else
+    constexpr Qt::CaseSensitivity path_case = Qt::CaseSensitive;
+#endif
+    if (!old_clean.isEmpty() && old_clean.compare(fullPath, path_case) != 0 && QFile::exists(old_token_path)) {
+        if (!QFile::remove(old_token_path)) {
+            if (old_removed) {
+                *old_removed = false;
+            }
+            if (error) {
+                *error = QString::fromUtf8("Новый ключ записан, но старый файл удалить не удалось.");
+            }
+        }
+    }
+    return true;
+}
+
+bool UsbStorages::writeTokenTo(const QString &root_path, const QString &token_name, const QByteArray &data,
+                               const QString &old_token_path, bool *old_removed, QString *error)
+{
+    m_rootPath = root_path;
+    m_rootPath.detach();
+
+#if defined(Q_OS_LINUX)
+    const QString devicePath = QDir::cleanPath(m_rootPath);
+    const auto details = getUsbDetails(QStorageInfo(devicePath));
+    m_hardwareSerial = details.serial;
+    m_vid = details.vid;
+    m_pid = details.pid;
+#elif defined(Q_OS_WIN)
+    fill_usb_info(m_rootPath);
+#else
+    Q_UNUSED(token_name);
+    Q_UNUSED(data);
+    Q_UNUSED(old_token_path);
+    if (old_removed) {
+        *old_removed = true;
+    }
+    if (error) {
+        *error = QString::fromUtf8("Запись USB-ключа на этой платформе не поддерживается.");
+    }
+    return false;
+#endif
+
+    m_hardwareSerial.detach();
+    m_vid.detach();
+    m_pid.detach();
+
+    return writeEncryptedToken(root_path, token_name, data, old_token_path, old_removed, error);
 }
 
 void UsbStorages::saveKey()
@@ -572,44 +697,18 @@ void UsbStorages::saveKey()
     splash->show();
     qApp->processEvents(QEventLoop::ExcludeUserInputEvents);
 
-    // 1. Генерируем 256-битный мастер-ключ через PBKDF2
-    QByteArray strongMasterKey = makePinTokenMasterKey(m_vid, m_pid, m_hardwareSerial, m_pinBuffer);
-
-    // Получаем зашифрованный токен Base64
-    QString usb_key = CollatzCipher256::encrypt(m_data, strongMasterKey);
-
-    // Незамедлительно уничтожаем PBKDF2 мастер-ключ системными нулями
-    utils::erase_bytes(strongMasterKey);
+    QString error;
+    const bool ok = writeEncryptedToken(m_rootPath, m_tokenName, m_data, QString(), nullptr, &error);
 
     splash->close();
     splash->deleteLater();
 
-    // Преобразуем строку токена в чистый однобайтовый ASCII-массив для записи на диск
-    QByteArray usb_key_bytes = usb_key.toUtf8();
-
-    // КРИТИЧЕСКАЯ ОЧИСТКА: Нам больше не нужна Unicode-строка в куче, затираем её на месте
-    usb_key.detach();
-    utils::erase_string(usb_key);
-
-    // 2. Запись на носитель в чистом бинарном режиме (без QTextStream)
-    QString fullPath = QDir::cleanPath(m_rootPath + QDir::separator() + m_tokenName);
-    QFile file(fullPath);
-
-    // Открываем файл в строго бинарном режиме WriteOnly (без флага Text)
-    if (file.open(QIODevice::WriteOnly)) {
-        // Принудительно изолируем байты перед физической записью на сектор флешки
-        usb_key_bytes.detach();
-
-        file.write(usb_key_bytes);
-        file.close();
-
+    if (ok) {
         QMessageBox::information(this, tr("Успех"), tr("Крипто-токен записан."));
     } else {
-        QMessageBox::warning(this, tr("Ошибка файла"), tr("Крипто-токен не может быть записан на носитель."));
+        QMessageBox::warning(this, tr("Ошибка файла"),
+                             error.isEmpty() ? tr("Крипто-токен не может быть записан на носитель.") : error);
     }
-
-    // 3. Гарантированно затираем ASCII-копию токена в куче системными нулями
-    utils::erase_bytes(usb_key_bytes);
 
     m_save_keyButton->setEnabled(true);
 }
