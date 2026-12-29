@@ -70,8 +70,13 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
             endif()
 
             # Включаем LTO (Link Time Optimization) для инлайнинга крипто-функций через файлы
+            check_cxx_compiler_flag("-flto=auto" HAS_FLTO_AUTO)
             check_cxx_compiler_flag("-flto" HAS_FLTO)
-            if(HAS_FLTO)
+            if(HAS_FLTO_AUTO)
+                # Параллельная сборка LTRANS (через jobserver/make -j) вместо последовательной
+                add_compile_options("-flto=auto")
+                set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -flto=auto")
+            elseif(HAS_FLTO)
                 add_compile_options("-flto")
                 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -flto")
             endif()
